@@ -72,14 +72,16 @@ The device replies on `service/post` (or `config/post`) with the same `msgId` an
 | `WET_GRAIN_OUTPUT_EVENT` | event | `planId`, `plate`, `execStep`, `finished`, `execTime` | ✅ | ✅ |
 | `WET_GRAIN_MULTI_EVENT` | event | `eventCode` (+ `planId`, `plate`), see [Event codes](#event-codes) | ✅ | ✅ |
 | `PET_DETECT_EVENT` | event | `type`: `NEAR` / `LEAVE` (IR sensor at the bowl, ~5 s resolution) | ✅ | ✅ |
-| `DIAG_LOG_REPORT_EVENT` | event | Wi-Fi/MQTT diagnostics (`TYPE`, `STG`, `ERR`, …) | ✅ | ✅ |
+| `DIAG_LOG_REPORT_EVENT` | event | `log`: Wi-Fi/MQTT diagnostics (`TYPE`, `STG`, `ERR`, …) | ✅ | ✅ |
 | `OTA_UPGRADE` | ota | receipt `code: 0` | – | ✅ |
 | `OTA_PROGRESS` | ota | `progress` 0–100 (about 2.5 min for 1.5 MB) | ✅* | ✅ |
-| `OTA_INFORM` | ota | `state: 1` = image written, rebooting | ✅* | ✅ |
-| `DEVICE_CANNOT_ROTATE_EVENT` | event | plate blocked | – | 🔎 |
-| `DEVICE_RESUME_EVENT`, `SNOWFLAKE_ERROR_EVENT`, `WIFI_MESH_EVENT` | event | – | – | 🔎 |
+| `OTA_INFORM` | ota | `state: 1` = image written, rebooting; `state: 2` + `errorMsg` = failed | ✅* | ✅ |
 
 \* sent by 3.0.14 while it installed 3.0.18.
+
+`DEVICE_CANNOT_ROTATE_EVENT` and `SNOWFLAKE_ERROR_EVENT` are **not** messages from the device: they
+are values of `DEVICE_RESUME_SERVICE.event`. `DEVICE_RESUME_EVENT` is firmware-internal. Faults are
+reported with `WET_GRAIN_MULTI_EVENT` codes (below).
 
 ### Feeding steps (`execStep`)
 
@@ -93,13 +95,37 @@ The device replies on `service/post` (or `config/post`) with the same `msgId` an
 
 ### Event codes
 
-| code | meaning (observed) |
+`WET_GRAIN_MULTI_EVENT.eventCode`, taken from all call sites in 3.0.18 and the log text next
+to each (✅ = also observed on the wire). Several codes can belong to one situation.
+
+| code | meaning |
 |---|---|
-| 1008 | plan ended but a pet is at the bowl – closing postponed |
-| 1009 | postponed plan finished after the pet left |
-| 1011 | lid closed (“door close clear”, always together with 1022) |
-| 1022 | feeding cycle cleared |
-| 1027 | `DOOR_STUCK_CLOSE_DOOR_WITH_PLAN_FEED` (3.0.18 strings) |
+| 1000 | plate light barrier (IR) read failed |
+| 1001 | power was off for more than 8 h (fault, acknowledge with `POWER_OFF_OVER_8H`) |
+| 1002, 1005, 1006 | feeding plans could not be stored in NVS |
+| 1003 | lid stuck, plan finished |
+| 1004 | plate motor stuck (fault) |
+| 1007 | pet at the bowl too long – lid closed by force |
+| 1008 ✅ | plan ended but a pet is at the bowl – closing postponed (also raised by anti-pinch) |
+| 1009 ✅ | postponed plan finished after the pet left |
+| 1011 ✅ | lid closed / door obstacle cleared (always together with 1022) |
+| 1013 | lid motor failure (current too low) |
+| 1014 | lid light barrier (IR) read failed |
+| 1015 | temperature probe abnormal (fault) – cleared by 1030 |
+| 1017 | plate motor failure (current too low) |
+| 1018 | cooling abnormal: temperature did not drop in any cooling period (fault) – cleared by 1031 |
+| 1020 | plate motor fault acknowledged |
+| 1021 | cooling module event |
+| 1022 ✅ | feeding cycle / door obstacle cleared |
+| 1023 | power back after more than 8 h |
+| 1024 | power back after less than 8 h |
+| 1025 | switched to battery power |
+| 1026 | lid motor stuck (fault) |
+| 1027 | `DOOR_STUCK_CLOSE_DOOR_WITH_PLAN_FEED` |
+| 1028 | IR sensor triggered continuously |
+| 1029 | IR fault during a plan restored (pet left) |
+| 1030 | temperature probe back to normal |
+| 1031 | cooling back to normal |
 
 ## Cloud → device
 
@@ -114,9 +140,14 @@ The device replies on `service/post` (or `config/post`) with the same `msgId` an
 | `ATTR_SET_SERVICE` | service | any of the [settings](#settings) | ✅ | ✅ |
 | `GET_SOME_ATTR_SERVICE` | service | `attrKeys` – in practice only answers `zeroState` | ✅ | ✅ |
 | `DEVICE_CONFIG_SYNC` | service | `mqttAddr: [{host, port}]`, `httpsAddr` – only logged and acknowledged, nothing is stored | ✅ | ✅ |
-| `OTA_UPGRADE` | **ota** | `url` (https), `upgradeType: 1`, `targetSoftwareVersion`, `md5`, `sha256` (base64), `signatureType: 1` | ✅ | ✅ |
-| `DEVICE_RESUME_SERVICE` | service | clears an error state (anti-pinch, door/plate motor stuck, cooling abnormal, power off > 8 h) | – | 🔎 |
-| `WIFI_CHANGE_SERVICE`, `WIFI_RECONNECT_SERVICE` | service | – | – | 🔎 |
+| `OTA_UPGRADE` | **ota** | `url`, `upgradeType: 1`, `targetSoftwareVersion` (or `version`); the cloud also sends `md5`, `sha256`, `signatureType`, which 3.0.18 ignores | ✅ | ✅ |
+| `DEVICE_RESUME_SERVICE` | service | `event`: `CAT_ANTI_PINCH`, `POWER_OFF_OVER_8H`, `BIN_DOOR_MOTOR_STALLED`, `DEVICE_CANNOT_ROTATE_EVENT` (plate motor) or `SNOWFLAKE_ERROR_EVENT` (cooling) – acknowledges that fault | – | ✅ |
+| `DEVICE_REBOOT` | service | reply `code: 0`, reboot after 1 s | – | 🔎 |
+| `WIFI_RECONNECT_SERVICE` | service | reconnect Wi-Fi | – | 🔎 |
+| `WIFI_CHANGE_SERVICE` | service | `wifiSsid`, `password` – a wrong password needs a new app setup | – | 🔎 |
+| `RESTORE` | service | erases settings (`param.devcfg`), statistics and plans, stops feeding, re-reports open faults; the binding stays | – | 🔎 |
+| `SERVER_CONFIG_PUSH` | service | only `temperatureCheckSwitch` | – | 🔎 |
+| `UNBIND` | service | unbinds – cooling stops until bound again | ✅ | ✅ |
 
 ### Plans
 
@@ -130,14 +161,21 @@ The device replies on `service/post` (or `config/post`) with the same `msgId` an
   stays open until it leaves (event 1008) and closes `closeDoorTime` seconds later.
 * `feedNowState: true` (with `planId` 666666666 in the app) opens immediately.
 * Optional in 3.0.18 🔎: `needThaw` (bool, rotate/thaw 30 min before), `enableAudio`,
-  `audioTimes`, `optCode` (`PLATE_POSTPONE` keeps the plate state).
+  `audioTimes` (per plan) and `optCode` (`PLATE_POSTPONE`, top level of the command).
 * The device answers with `plans: [{"planId", "syncTime": 0}]`.
 
 ### Settings
 
 Reported in the `ATTR_PUSH_EVENT` after start, written with `ATTR_SET_SERVICE`.
-Toggles with a time window (`*AgingType`, `*StartTimeUtc`, `*EndTimeUtc`, `*Times`) use
-`AgingType: 1` = always.
+
+**Time windows** (LED `lighting*`, sound `sound*`): `*AgingType` `1` = always, `2` = only
+between `*StartTimeUtc` and `*EndTimeUtc` (UTC `"HH:MM"`, start inclusive, end exclusive, may
+wrap midnight), any other value = never. Start and end are only stored when both are sent;
+`*Times` is the window length in minutes and is not used by the device logic. Because the
+window is stored in UTC it moves by one hour (local time) at a DST change.
+
+`irSensorIdenTimeout` (sent by the cloud after every start) does not exist in 3.0.18 – the
+device ignores it. `powerMode` is stored and reported back but not used by any logic.
 
 | key | values / unit | 3.0.14 | 3.0.18 | note |
 |---|---|---|---|---|
@@ -150,8 +188,8 @@ Toggles with a time window (`*AgingType`, `*StartTimeUtc`, `*EndTimeUtc`, `*Time
 | `ringerInterval`, `ringerDuration` | min | ✅ | ✅ | |
 | `temperatureCheckSwitch` | bool | ✅ | ✅ | |
 | `doorCheckSignalTime`, `doorNotcheckSignalTime` | s | ✅ | ✅ | |
-| `doorStuckCurrent`, `plateStuckCurrent` | mA (400) | ✅ | ✅ | **anti-pinch thresholds – do not change** |
-| `coolSwitch` (+`coolAgingType`, `coolStartTimeUtc`, `coolEndTimeUtc`, `coolTimes`) | bool | ❌ | ❌ | stored but never read on stock firmware ([cooling-analysis.md](cooling-analysis.md)); the patched firmware uses `coolSwitch`+`coolAgingType` to switch cooling and `coolTimes` (0.1 °C, sent together with both time fields) as set point |
+| `doorStuckCurrent`, `plateStuckCurrent` | mA | ✅ | ✅ | **anti-pinch thresholds – change only if you know why** |
+| `coolSwitch` (+`coolAgingType`, `coolStartTimeUtc`, `coolEndTimeUtc`, `coolTimes`) | bool | ❌ | ❌ | meant like the LED/sound window (`coolTimes` = window length in minutes) but stored and never read on stock firmware ([cooling-analysis.md](cooling-analysis.md)); the patched firmware uses `coolSwitch`+`coolAgingType` to switch cooling and repurposes `coolTimes` (0.1 °C, sent together with both time fields) as set point |
 | `enableLight`, `enableSound`, `powerType`, `powerMode`, `electricQuantity`, `wifiSsid` | read-only | ✅ | ✅ | `electricQuantity` = AA battery level (meaningless without batteries) |
 
 ## Behaviour worth knowing
