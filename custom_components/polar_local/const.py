@@ -28,6 +28,9 @@ SETTING_KEYS = {
     "ringerMode", "doorStuckCurrent", "plateStuckCurrent", "doorCheckSignalTime",
     "doorNotcheckSignalTime", "temperatureCheckSwitch", "lightSwitch",
     "enableLight", "enableSound", "powerType", "powerMode",
+    "lightAgingType", "lightingStartTimeUtc", "lightingEndTimeUtc", "lightingTimes",
+    "soundAgingType", "soundStartTimeUtc", "soundEndTimeUtc", "soundTimes",
+    "electricQuantity", "wifiSsid", "autoThreshold", "foodGratingSwitch",
 }
 
 SERVICE_SET_PLANS = "set_plans"
@@ -35,3 +38,6 @@ SERVICE_CLEAR_PLANS = "clear_plans"
 SERVICE_FEED_NOW = "feed_now"
 SERVICE_STOP = "stop_feeding"
 SERVICE_SEND_COMMAND = "send_command"
+SERVICE_RESUME = "resume_fault"
+SERVICE_CHANGE_WIFI = "change_wifi"
+SERVICE_FIRMWARE_UPDATE = "firmware_update"

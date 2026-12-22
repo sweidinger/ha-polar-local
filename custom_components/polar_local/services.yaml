@@ -9,6 +9,10 @@ set_plans:
       example: '[{"plate": 1, "time": "07:00", "duration": 30}, {"plate": 2, "time": "12:30", "duration": 30}]'
       selector:
         object:
+    opt_code:
+      example: PLATE_POSTPONE
+      selector:
+        text:
 clear_plans:
   fields:
     device_id:
@@ -48,9 +52,53 @@ send_command:
       default: service
       selector:
         select:
-          options: [service, config, ota, event, ntp]
+          options: [service, config, ota, event, ntp, system]
     payload:
       required: true
       example: '{"cmd": "GET_SOME_ATTR_SERVICE", "attrKeys": ["platePosition"]}'
       selector:
         object:
+resume_fault:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: polar_local
+    fault:
+      required: true
+      selector:
+        select:
+          translation_key: fault
+          options: [anti_pinch, power_off, door_motor, plate_motor, cooling]
+change_wifi:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: polar_local
+    ssid:
+      required: true
+      selector:
+        text:
+    password:
+      required: true
+      selector:
+        text:
+          type: password
+firmware_update:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: polar_local
+    url:
+      required: true
+      example: "http://homeassistant.local:8123/local/polar/firmware.bin"
+      selector:
+        text:
+          type: url
+    version:
+      required: true
+      example: "3.0.21"
+      selector:
+        text:

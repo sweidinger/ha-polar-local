@@ -1,4 +1,4 @@
-"""Binary sensors: lid open, pet at bowl, connected, temperature check."""
+"""Binary sensors: lid open, pet at bowl, connected, cooling, device faults."""
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
@@ -6,6 +6,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from . import protocol as p
 from .entity import PolarCoolingEntity, PolarDeviceEntity, PolarEntity
 
 
@@ -15,10 +16,9 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     async_add_entities([
         StateBinary(hub, "lid_open", t, "lid_open", BinarySensorDeviceClass.DOOR),
         StateBinary(hub, "pet_near", t, "pet_near", BinarySensorDeviceClass.OCCUPANCY),
-        StateBinary(hub, "temperature_check", t, "temperatureCheckSwitch", None,
-                    EntityCategory.DIAGNOSTIC),
         Connected(hub, "online", t),
         Cooling(hub, "cooling", t),
+        *(Fault(hub, f"fault_{fault}", t, fault) for fault in p.FAULTS),
     ])
 
 
@@ -53,3 +53,19 @@ class Cooling(PolarCoolingEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         value = self.s.get("cooling")
         return None if value is None else bool(value)
+
+
+class Fault(PolarEntity, BinarySensorEntity):
+    """Device fault from WET_GRAIN_MULTI_EVENT codes; cleared by the device or by
+    acknowledging it with the matching button."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, hub, key, title, fault) -> None:
+        super().__init__(hub, key, title)
+        self._fault = fault
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.s.get("faults", {}).get(self._fault))

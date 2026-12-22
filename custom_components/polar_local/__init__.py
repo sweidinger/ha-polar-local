@@ -18,8 +18,11 @@ from . import protocol as p
 from .const import (
     CONF_SERIAL,
     DOMAIN,
+    SERVICE_CHANGE_WIFI,
     SERVICE_CLEAR_PLANS,
     SERVICE_FEED_NOW,
+    SERVICE_FIRMWARE_UPDATE,
+    SERVICE_RESUME,
     SERVICE_SEND_COMMAND,
     SERVICE_SET_PLANS,
     SERVICE_STOP,
@@ -34,6 +37,7 @@ PLATFORMS = [
     Platform.SELECT,
     Platform.SENSOR,
     Platform.SWITCH,
+    Platform.TIME,
 ]
 
 type PolarConfigEntry = ConfigEntry[PolarHub]
@@ -44,11 +48,14 @@ PLAN_SCHEMA = vol.Schema({
     vol.Optional("date"): cv.date,
     vol.Optional("duration", default=5): vol.All(vol.Coerce(int), vol.Range(1, 240)),
     vol.Optional("need_thaw"): cv.boolean,
+    vol.Optional("enable_audio"): cv.boolean,
+    vol.Optional("audio_times"): vol.All(vol.Coerce(int), vol.Range(0, 10)),
 })
 
 SET_PLANS_SCHEMA = vol.Schema({
     vol.Optional("device_id"): cv.string,
     vol.Required("plans"): vol.All(cv.ensure_list, [PLAN_SCHEMA]),
+    vol.Optional("opt_code"): cv.string,
 })
 DEVICE_ONLY_SCHEMA = vol.Schema({vol.Optional("device_id"): cv.string})
 FEED_NOW_SCHEMA = vol.Schema({
@@ -56,9 +63,23 @@ FEED_NOW_SCHEMA = vol.Schema({
     vol.Optional("plate"): vol.All(vol.Coerce(int), vol.In(p.PLATES)),
     vol.Optional("duration"): vol.All(vol.Coerce(int), vol.Range(1, 240)),
 })
+RESUME_SCHEMA = vol.Schema({
+    vol.Optional("device_id"): cv.string,
+    vol.Required("fault"): vol.In(list(p.RESUME_EVENTS)),
+})
+WIFI_SCHEMA = vol.Schema({
+    vol.Optional("device_id"): cv.string,
+    vol.Required("ssid"): vol.All(cv.string, vol.Length(min=1, max=32)),
+    vol.Required("password"): vol.All(cv.string, vol.Length(max=64)),
+})
+OTA_SCHEMA = vol.Schema({
+    vol.Optional("device_id"): cv.string,
+    vol.Required("url"): cv.url,
+    vol.Required("version"): vol.All(cv.string, vol.Length(min=1, max=31)),
+})
 SEND_SCHEMA = vol.Schema({
     vol.Optional("device_id"): cv.string,
-    vol.Optional("topic", default="service"): vol.In(["service", "config", "ota", "event", "ntp"]),
+    vol.Optional("topic", default="service"): vol.In(["service", "config", "ota", "event", "ntp", "system"]),
     vol.Required("payload"): dict,
 })
 
@@ -110,9 +131,14 @@ def _register_services(hass: HomeAssistant) -> None:
             when = datetime.combine(day or now.date(), item["time"], tzinfo=now.tzinfo)
             if day is None and when <= now:
                 when += timedelta(days=1)
-            plans.append(p.plan_entry(item["plate"], when, item["duration"],
-                                      need_thaw=item.get("need_thaw")))
-        await hub.async_set_plans(plans)
+            entry = p.plan_entry(item["plate"], when, item["duration"],
+                                 need_thaw=item.get("need_thaw"))
+            if "enable_audio" in item:
+                entry["enableAudio"] = item["enable_audio"]
+            if "audio_times" in item:
+                entry["audioTimes"] = item["audio_times"]
+            plans.append(entry)
+        await hub.async_set_plans(plans, opt_code=call.data.get("opt_code"))
 
     async def clear_plans(call: ServiceCall) -> None:
         await _hub_for(hass, call).async_set_plans([])
@@ -134,3 +160,16 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_FEED_NOW, feed_now, schema=FEED_NOW_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_STOP, stop, schema=DEVICE_ONLY_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SEND_COMMAND, send, schema=SEND_SCHEMA)
+
+    async def resume(call: ServiceCall) -> None:
+        await _hub_for(hass, call).async_resume(call.data["fault"])
+
+    async def change_wifi(call: ServiceCall) -> None:
+        await _hub_for(hass, call).async_change_wifi(call.data["ssid"], call.data["password"])
+
+    async def firmware_update(call: ServiceCall) -> None:
+        await _hub_for(hass, call).async_firmware_update(call.data["url"], call.data["version"])
+
+    hass.services.async_register(DOMAIN, SERVICE_RESUME, resume, schema=RESUME_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_CHANGE_WIFI, change_wifi, schema=WIFI_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_FIRMWARE_UPDATE, firmware_update, schema=OTA_SCHEMA)

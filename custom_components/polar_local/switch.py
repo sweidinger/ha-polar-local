@@ -17,6 +17,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
         LidSwitch(hub, "lid", entry.title),
         SoundSwitch(hub, "sound", entry.title),
         CoolingSwitch(hub, "cooling_enabled", entry.title),
+        TemperatureCheckSwitch(hub, "temperature_check_switch", entry.title),
     ])
 
 
@@ -62,3 +63,20 @@ class CoolingSwitch(PolarCoolingEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.hub.async_set_cooling(False)
+
+
+class TemperatureCheckSwitch(PolarDeviceEntity, SwitchEntity):
+    """Temperature monitoring (only affects fault reporting)."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool | None:
+        value = self.s.get("temperatureCheckSwitch")
+        return None if value is None else bool(value)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.hub.async_set_attr(temperatureCheckSwitch=True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.hub.async_set_attr(temperatureCheckSwitch=False)

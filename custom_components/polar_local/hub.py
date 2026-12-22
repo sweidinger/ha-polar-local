@@ -49,6 +49,7 @@ class PolarHub:
             "plans": [],
             # Kuehlstatus, nur von der gepatchten Firmware (>= 3.0.20) im Heartbeat
             "cooling": None, "cool_state": None, "cool_switch": None, "cool_target": None,
+            "faults": {}, "event_text": None, "diag_log": None, "diag_log_at": None,
         }
         for key in SETTING_KEYS:
             self.state[key] = None
@@ -57,6 +58,7 @@ class PolarHub:
             "maxOpen": DEFAULT_MAX_OPEN,
         }
         self._pending: dict[str, dict[str, Any]] = {}
+        self._pending_resume: dict[str, str] = {}
 
     @property
     def tz(self) -> ZoneInfo:
@@ -83,7 +85,7 @@ class PolarHub:
 
     async def _save(self) -> None:
         last = {k: self.state[k] for k in
-                (*SETTING_KEYS, "plate", "firmware", "hardware", "mac", "plans")
+                (*SETTING_KEYS, "plate", "firmware", "hardware", "mac", "plans", "faults")
                 if self.state.get(k) is not None}
         await self._store.async_save({"prefs": self.prefs, "last": last})
 
@@ -147,6 +149,10 @@ class PolarHub:
                 _LOGGER.warning("Polar rejected %s: %s", change, data)
         elif kind == "service" and cmd == "ATTR_PUSH_EVENT":
             self._attrs(data)
+        elif cmd == "DEVICE_RESUME_SERVICE":
+            fault = self._pending_resume.pop(data.get("msgId", ""), None)
+            if fault and data.get("code") == 0:
+                s["faults"] = {**s["faults"], fault: False}
         elif kind == "ota" and cmd == "OTA_PROGRESS":
             s["ota_progress"] = data.get("progress")
         self._changed()
@@ -185,7 +191,19 @@ class PolarHub:
             if step == "GRAIN_END":
                 self._drop_plan(d.get("planId"))
         elif cmd == "WET_GRAIN_MULTI_EVENT":
-            s["event_code"] = d.get("eventCode")
+            code = d.get("eventCode")
+            s["event_code"] = code
+            s["event_text"] = p.EVENT_CODES.get(code)
+            faults = dict(s["faults"])
+            for fault, (raise_codes, clear_codes) in p.FAULTS.items():
+                if code in raise_codes:
+                    faults[fault] = True
+                elif code in clear_codes:
+                    faults[fault] = False
+            s["faults"] = faults
+        elif cmd == "DIAG_LOG_REPORT_EVENT":
+            s["diag_log"] = d.get("log")
+            s["diag_log_at"] = dt_util.utcnow().isoformat()
         elif cmd == "PET_DETECT_EVENT":
             s["pet_near"] = d.get("type") == "NEAR"
 
@@ -214,10 +232,11 @@ class PolarHub:
     async def async_set_attr(self, **fields: Any) -> None:
         """ATTR_SET_SERVICE; state is updated when the device confirms with code 0."""
         cmd = p.service("ATTR_SET_SERVICE", **fields)
-        if "lightSwitch" in fields:
-            cmd["lightAgingType"] = 1
-        if "soundSwitch" in fields:
-            cmd["soundAgingType"] = 1
+        # keep a configured time window when only the switch changes
+        if "lightSwitch" in fields and "lightAgingType" not in fields:
+            cmd["lightAgingType"] = self.state.get("lightAgingType") or p.AGING_ALWAYS
+        if "soundSwitch" in fields and "soundAgingType" not in fields:
+            cmd["soundAgingType"] = self.state.get("soundAgingType") or p.AGING_ALWAYS
         local = {k: v for k, v in fields.items() if k == "irSensorIdenTimeout"}
         if local:
             self.prefs.update(local)
@@ -238,6 +257,53 @@ class PolarHub:
         self._pending[cmd["msgId"]] = {"cool_target": p.snap_cool_target(celsius)}
         await self._publish("service", cmd)
 
+    async def async_set_window(self, kind: str, mode: int | None = None,
+                               start: Any = None, end: Any = None) -> None:
+        """LED/sound schedule. ``start``/``end`` are local datetime.time values."""
+        sw, aging, k_start, k_end, k_times = p.WINDOWS[kind]
+        s = self.state
+        t_start = p.local_to_utc_hhmm(start, self.tz) if start is not None \
+            else (s.get(k_start) or "00:00")
+        t_end = p.local_to_utc_hhmm(end, self.tz) if end is not None \
+            else (s.get(k_end) or "00:00")
+        fields: dict[str, Any] = {
+            sw: bool(s.get(sw)) if s.get(sw) is not None else True,
+            aging: mode if mode is not None else (s.get(aging) or p.AGING_ALWAYS),
+            k_start: t_start, k_end: t_end, k_times: p.window_minutes(t_start, t_end),
+        }
+        await self.async_set_attr(**fields)
+
+    async def _command(self, cmd: str, kind: str = "service", **fields: Any) -> dict[str, Any]:
+        payload = p.service(cmd, **fields)
+        await self._publish(kind, payload)
+        return payload
+
+    async def async_reboot(self) -> None:
+        await self._command("DEVICE_REBOOT")
+
+    async def async_wifi_reconnect(self) -> None:
+        await self._command("WIFI_RECONNECT_SERVICE")
+
+    async def async_resume(self, kind: str) -> None:
+        """Acknowledge a device fault (DEVICE_RESUME_SERVICE)."""
+        payload = await self._command("DEVICE_RESUME_SERVICE", event=p.RESUME_EVENTS[kind])
+        fault = p.RESUME_CLEARS.get(kind)
+        if fault:
+            self._pending_resume[payload["msgId"]] = fault
+
+    async def async_factory_reset(self) -> None:
+        """RESTORE: erases settings, statistics and plans on the device (keeps binding)."""
+        await self._command("RESTORE")
+        self.state["plans"] = []
+        self._changed()
+
+    async def async_change_wifi(self, ssid: str, psk: str) -> None:
+        await self._command("WIFI_CHANGE_SERVICE", **p.wifi_change_fields(ssid, psk))
+
+    async def async_firmware_update(self, url: str, version: str) -> None:
+        await self._command("OTA_UPGRADE", kind="ota", url=url, upgradeType=1,
+                            targetSoftwareVersion=version)
+
     async def async_set_max_open(self, minutes: int) -> None:
         self.prefs["maxOpen"] = int(minutes)
         self._changed()
@@ -255,14 +321,16 @@ class PolarHub:
             "WET_FOOD_FEED_STOP_SERVICE",
             planId=self.state.get("plan_id") or p.MANUAL_PLAN_ID))
 
-    async def async_set_plans(self, plans: list[dict[str, Any]]) -> None:
+    async def async_set_plans(self, plans: list[dict[str, Any]],
+                              opt_code: str | None = None) -> None:
         """Replace all plans on the device (empty list first, like the app)."""
         link = p.new_id()
+        extra = {"optCode": opt_code} if opt_code else {}
         await self._publish("service", {**p.service(
             "WET_GRAIN_FEEDING_PLAN_SERVICE", plans=[]), "linkId": link})
         if plans:
             await self._publish("service", {**p.service(
-                "WET_GRAIN_FEEDING_PLAN_SERVICE", plans=plans), "linkId": link})
+                "WET_GRAIN_FEEDING_PLAN_SERVICE", plans=plans, **extra), "linkId": link})
         self.state["plans"] = sorted(
             plans, key=lambda x: (x["executionDay"], x["executionTime"]))
         self._changed()

@@ -8,7 +8,6 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.const import (
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
-    UnitOfElectricCurrent,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
@@ -29,15 +28,16 @@ SIMPLE = {
     "last_step": ("step", None, None, None, DIAG, False),
     "event_code": ("event_code", None, None, None, DIAG, False),
     "firmware": ("firmware", None, None, None, DIAG, False),
-    "ringer_mode": ("ringerMode", None, None, None, DIAG, False),
-    "door_stuck_current": ("doorStuckCurrent", SensorDeviceClass.CURRENT, None,
-                           UnitOfElectricCurrent.MILLIAMPERE, DIAG, False),
-    "plate_stuck_current": ("plateStuckCurrent", SensorDeviceClass.CURRENT, None,
-                            UnitOfElectricCurrent.MILLIAMPERE, DIAG, False),
-    "door_check_time": ("doorCheckSignalTime", None, None, None, DIAG, False),
-    "door_nocheck_time": ("doorNotcheckSignalTime", None, None, None, DIAG, False),
+    "last_event": ("event_text", None, None, None, DIAG, False),
     "ota_progress": ("ota_progress", None, None, "%", DIAG, False),
+    "wifi_ssid": ("wifiSsid", None, None, None, DIAG, False),
+    "power_type": ("powerType", None, None, None, DIAG, False),
+    "auto_threshold": ("autoThreshold", None, None, None, DIAG, False),
+    "food_grating": ("foodGratingSwitch", None, None, None, DIAG, False),
+    "zero_state": ("zero_state", None, None, None, DIAG, False),
 }
+# raw values of unknown meaning -> disabled by default
+DISABLED = {"auto_threshold", "food_grating"}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
@@ -46,9 +46,13 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     entities: list = []
     for key, (field, dc, sc, unit, cat, dev) in SIMPLE.items():
         cls = DeviceSimpleSensor if dev else SimpleSensor
-        entities.append(cls(hub, key, t, field, dc, sc, unit, cat))
+        ent = cls(hub, key, t, field, dc, sc, unit, cat)
+        if key in DISABLED:
+            ent._attr_entity_registry_enabled_default = False
+        entities.append(ent)
     entities += [LastSeen(hub, "last_seen", t), NextPlan(hub, "next_plan", t),
-                 CoolState(hub, "cool_state", t)]
+                 CoolState(hub, "cool_state", t), Faults(hub, "faults", t),
+                 DiagLog(hub, "diag_log", t), Battery(hub, "battery_level", t)]
     async_add_entities(entities)
 
 
@@ -114,3 +118,49 @@ class CoolState(PolarCoolingEntity, SensorEntity):
     def native_value(self) -> str | None:
         value = self.s.get("cool_state")
         return None if value is None else COOL_STATES.get(int(value))
+
+
+class Faults(PolarEntity, SensorEntity):
+    """Number of active device faults; names as attribute."""
+
+    _attr_entity_category = DIAG
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self) -> int:
+        return sum(1 for on in self.s.get("faults", {}).values() if on)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"faults": sorted(k for k, on in self.s.get("faults", {}).items() if on)}
+
+
+class DiagLog(PolarEntity, SensorEntity):
+    """Last DIAG_LOG_REPORT_EVENT (Wi-Fi/MQTT diagnostics)."""
+
+    _attr_entity_category = DIAG
+
+    @property
+    def native_value(self) -> str | None:
+        log = self.s.get("diag_log")
+        if log is None:
+            return None
+        text = log if isinstance(log, str) else str(log)
+        return text[:250]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"log": self.s.get("diag_log"), "received": self.s.get("diag_log_at")}
+
+
+class Battery(PolarEntity, SensorEntity):
+    """AA battery level (electricQuantity); meaningless without batteries."""
+
+    _attr_device_class = SensorDeviceClass.BATTERY
+    _attr_native_unit_of_measurement = "%"
+    _attr_entity_category = DIAG
+    _attr_entity_registry_enabled_default = False
+
+    @property
+    def native_value(self) -> Any:
+        return self.s.get("electricQuantity")

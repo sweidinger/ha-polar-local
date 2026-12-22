@@ -2,20 +2,26 @@
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
+from homeassistant.const import EntityCategory, UnitOfElectricCurrent, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import protocol as p
 from .entity import PolarCoolingEntity, PolarDeviceEntity, PolarEntity
 
-# key: (attribute, min, max, unit)
+# key: (attribute, min, max, unit, enabled by default)
+# irSensorIdenTimeout is not in firmware 3.0.18 at all (the cloud sends it, the device
+# ignores it), so it is not offered as a setting.
 SETTINGS = {
-    "volume": ("volume", 0, 100, None),
-    "close_delay": ("closeDoorTime", 5, 300, UnitOfTime.SECONDS),
-    "ringer_interval": ("ringerInterval", 1, 60, UnitOfTime.MINUTES),
-    "ringer_duration": ("ringerDuration", 1, 60, UnitOfTime.MINUTES),
-    "ir_timeout": ("irSensorIdenTimeout", 1, 30, None),
+    "volume": ("volume", 0, 100, None, True),
+    "close_delay": ("closeDoorTime", 0, 300, UnitOfTime.SECONDS, True),
+    "ringer_interval": ("ringerInterval", 0, 60, UnitOfTime.MINUTES, True),
+    "ringer_duration": ("ringerDuration", 0, 60, UnitOfTime.MINUTES, True),
+    "door_check_time_set": ("doorCheckSignalTime", 0, 600, UnitOfTime.SECONDS, True),
+    "door_nocheck_time_set": ("doorNotcheckSignalTime", 0, 600, UnitOfTime.SECONDS, True),
+    # anti-pinch thresholds: wrong values can hurt the pet -> disabled by default
+    "door_stuck_current_set": ("doorStuckCurrent", 0, 2000, UnitOfElectricCurrent.MILLIAMPERE, False),
+    "plate_stuck_current_set": ("plateStuckCurrent", 0, 2000, UnitOfElectricCurrent.MILLIAMPERE, False),
 }
 
 
@@ -32,12 +38,13 @@ class SettingNumber(PolarDeviceEntity, NumberEntity):
     _attr_mode = NumberMode.BOX
     _attr_native_step = 1
 
-    def __init__(self, hub, key, title, attr, lo, hi, unit) -> None:
+    def __init__(self, hub, key, title, attr, lo, hi, unit, enabled) -> None:
         super().__init__(hub, key, title)
         self._attr = attr
         self._attr_native_min_value = lo
         self._attr_native_max_value = hi
         self._attr_native_unit_of_measurement = unit
+        self._attr_entity_registry_enabled_default = enabled
 
     @property
     def native_value(self) -> float | None:
