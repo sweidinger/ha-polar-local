@@ -52,8 +52,6 @@ class SoundSwitch(PolarDeviceEntity, SwitchEntity):
 class CoolingSwitch(PolarCoolingEntity, SwitchEntity):
     """Allow cooling (patched firmware >= 3.0.20; stock firmware ignores coolSwitch)."""
 
-    _attr_entity_category = EntityCategory.CONFIG
-
     @property
     def is_on(self) -> bool | None:
         value = self.s.get("cool_switch")

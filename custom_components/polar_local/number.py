@@ -68,7 +68,6 @@ class MaxOpenNumber(PolarEntity, NumberEntity):
 class CoolTargetNumber(PolarCoolingEntity, NumberEntity):
     """Cooling switch-on temperature; off 1.0 C below (patched firmware >= 3.0.20)."""
 
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_mode = NumberMode.BOX
     _attr_native_min_value = p.COOL_TARGET_MIN
     _attr_native_max_value = p.COOL_TARGET_MAX
