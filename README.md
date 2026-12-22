@@ -26,7 +26,7 @@ Polar ──MQTT 1883──► Mosquitto (Home Assistant app) ◄── this int
 
 The Polar talks plain, unencrypted MQTT on port 1883 to `mqtt.us.petlibro.com`. A local DNS
 record makes that name point to your Home Assistant host. The Polar logs in with its own
-per-device username/password, so the broker needs a login for exactly these credentials.
+MQTT username/password, so the broker needs a login for exactly these credentials.
 
 ## Requirements
 
@@ -34,8 +34,8 @@ per-device username/password, so the broker needs a login for exactly these cred
   (any broker on port 1883 works)
 * A router/DNS server where you can add a host record (UniFi, Pi-hole, AdGuard, OpenWrt, …)
 * The Polar's serial number and MQTT credentials – captured once, see step 1
-* The Polar must have been set up **once with the Petlibro app**: Wi-Fi, broker address and
-  the per-device MQTT login are provisioned via Bluetooth during pairing. Afterwards the
+* The Polar must have been set up **once with the Petlibro app**: Wi-Fi and broker address
+  are provisioned via Bluetooth during pairing. Afterwards the
   cloud is no longer needed – the configuration survives reboots and firmware updates
   (only a factory reset or a Wi-Fi change needs the app again).
 
