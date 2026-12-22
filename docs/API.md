@@ -147,7 +147,7 @@ to each (✅ = also observed on the wire). Several codes can belong to one situa
 | `WIFI_CHANGE_SERVICE` | service | `wifiSsid`, `password` – a wrong password needs a new app setup | – | 🔎 |
 | `RESTORE` | service | erases settings (`param.devcfg`), statistics and plans, stops feeding, re-reports open faults; the binding stays | – | 🔎 |
 | `SERVER_CONFIG_PUSH` | service | only `temperatureCheckSwitch` | – | 🔎 |
-| `UNBIND` | service | unbinds – cooling stops until bound again | ✅ | ✅ |
+| `UNBIND` | service | unbinds – cooling stops until bound again; resets the settings to firmware defaults; opens setup mode (AP + Bluetooth) | ✅ | ✅ |
 
 ### Plans
 
@@ -262,6 +262,20 @@ Sequence:
 
 Answer frame: `44 4C <type> 00 <seq> 01 <status> FF`. Pointing a Polar straight at Home
 Assistant this way needs no DNS override.
+
+**Entering setup mode:** `UNBIND` (or a long press on the reset key) puts the device into
+setup state: AP, UDP server and Bluetooth advertising start together, while the old MQTT
+connection stays up and the device keeps sending `BINDING`. As long as that request is not
+answered, provisioning stays open. `UNBIND` also resets the settings to firmware defaults
+(observed on 3.0.21: volume 100, ringer interval 0, ringer duration 10, ringer mode NORMAL,
+`temperatureCheckSwitch` off, LED/sound windows 08:00–20:00 UTC, cooling set point back to
+13 °C; `coolSwitch` stays on). Plans were empty in the test. `RESTORE` is not a substitute: it
+erases settings and statistics but keeps Wi-Fi, broker and binding and does not open
+setup mode.
+
+**Tested** (22.12.2026, firmware 3.0.21, ESP32 Bluetooth proxy at −82 dBm): `UNBIND` →
+device restarts in setup mode → Wi-Fi answer 0 → broker answer 1 → held `BINDING` answered →
+NTP, `DEVICE_START_EVENT`, heartbeat, cooling running. About 30 s in total.
 
 | Wi-Fi error code | ESP-IDF disconnect reasons |
 |---|---|

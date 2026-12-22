@@ -414,3 +414,63 @@ async def test_ble_provision_flow_with_fake_polar(hass, monkeypatch):
         monkeypatch.setattr(bt, "async_process_advertisements", no_adv)
         await ble_provision.async_provision(hass, ssid="x", psk="y", host="h", port=1883,
                                             user_id="1", mac="12:34:56:78:9a:bc", find_timeout=1)
+
+
+async def test_ble_provision_restores_settings_after_restart(hass, mqtt_mock, monkeypatch, freezer):
+    """UNBIND resets the device to defaults; the hub writes the old settings back."""
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from custom_components.polar_local import ble_provision
+
+    await _setup(hass, mqtt_mock)
+    async_fire_mqtt_message(hass, f"{BASE}/event/post", json.dumps(
+        {"cmd": "DEVICE_START_EVENT", "msgId": "s1", "softwareVersion": "3.0.21", "mac": "12:34:56:78:9A:BC"}))
+    async_fire_mqtt_message(hass, f"{BASE}/service/post", json.dumps(
+        {"cmd": "ATTR_PUSH_EVENT", "msgId": "a1", "volume": 25, "ringerMode": "SMART",
+         "ringerInterval": 5, "temperatureCheckSwitch": True, "lightSwitch": True,
+         "lightAgingType": 1, "powerMode": 0}))
+    async_fire_mqtt_message(hass, f"{BASE}/heart/post", json.dumps(
+        {"cmd": "HEARTBEAT", "msgId": "h1", "temperature": 6.0, "coolSwitch": True, "coolTarget": 5}))
+    await hass.async_block_till_done()
+
+    async def fake_provision(hass_, **kw):
+        return ble_provision.ProvisionResult("AA:BB", kw["mac"], -60, "proxy", 0, 1)
+
+    monkeypatch.setattr(ble_provision, "async_provision", fake_provision)
+    result = await hass.services.async_call(
+        DOMAIN, "ble_provision", {"ssid": "MeinWLAN", "password": "x" * 9, "host": "10.0.1.175"},
+        blocking=True, return_response=True)
+    assert result["restore_settings"] == 6
+    mqtt_mock.async_publish.reset_mock()
+
+    # device restarts with firmware defaults
+    async_fire_mqtt_message(hass, f"{BASE}/event/post", json.dumps(
+        {"cmd": "DEVICE_START_EVENT", "msgId": "s2", "softwareVersion": "3.0.21", "mac": "12:34:56:78:9A:BC"}))
+    async_fire_mqtt_message(hass, f"{BASE}/service/post", json.dumps(
+        {"cmd": "ATTR_PUSH_EVENT", "msgId": "a2", "volume": 100, "ringerMode": "NORMAL",
+         "ringerInterval": 0, "temperatureCheckSwitch": False}))
+    await hass.async_block_till_done()
+    for step in (2, 6):
+        freezer.tick(timedelta(seconds=step))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+
+    sets = [c for c in _sent(mqtt_mock, "service") if c["cmd"] == "ATTR_SET_SERVICE"]
+    restore = next(c for c in sets if "volume" in c)
+    assert restore["volume"] == 25 and restore["ringerMode"] == "SMART"
+    assert restore["ringerInterval"] == 5 and restore["temperatureCheckSwitch"] is True
+    assert "powerMode" not in restore
+    assert any(c.get("coolTarget") == 5 for c in sets)
+    assert any(c.get("coolSwitch") is True for c in sets)
+
+    # applied once only
+    mqtt_mock.async_publish.reset_mock()
+    async_fire_mqtt_message(hass, f"{BASE}/event/post", json.dumps(
+        {"cmd": "DEVICE_START_EVENT", "msgId": "s3", "softwareVersion": "3.0.21"}))
+    await hass.async_block_till_done()
+    for step in (2, 6):
+        freezer.tick(timedelta(seconds=step))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+    assert not [c for c in _sent(mqtt_mock, "service") if "volume" in c]
