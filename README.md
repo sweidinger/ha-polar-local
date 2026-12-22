@@ -120,33 +120,47 @@ Going back to the cloud: delete the DNS record and power-cycle the Polar.
 
 ## Entities
 
+Everything firmware 3.0.18 can do is exposed (see [docs/API.md](docs/API.md)). Entities marked
+*patched* need the patched firmware described in
+[cooling-analysis.md](docs/cooling-analysis.md) and stay unavailable on stock firmware.
+
 | Entity | Type | Notes |
 |---|---|---|
 | Lid | switch | on = open now for *Max. open duration* minutes, off = close |
-| Lid open | binary sensor (door) | from the device's feeding steps |
-| Pet at bowl | binary sensor (occupancy) | IR sensor, `NEAR`/`LEAVE` |
 | Plate position | select | rotates the plate (refused while a pet is detected) |
 | Bell | button | plays the meal sound |
-| Indicator LED | light | |
-| Next feeding | sensor (timestamp) | next plan written by this integration, all plans as attributes |
-| Temperature | sensor | compartment temperature |
-| Volume, Close delay, Ringer interval/duration, IR detection time | number (config) | written to the device |
+| Indicator LED | light | keeps a configured time window when switched |
+| Cooling, Cooling set point | switch, number | *patched*; set point 2–20 °C, off 1 °C below |
+| Lid open, Pet at bowl, Cooling running | binary sensors | `Cooling running` *patched* |
+| Temperature, Next feeding | sensors | next plan with all plans as attributes |
+| Sound, Temperature check | switches (config) | |
+| Volume, Close delay, Ringer interval/duration, Lid check times | numbers (config) | |
+| Anti-pinch lid/plate (mA) | numbers (config) | disabled by default – change only if you know why |
 | Max. open duration | number (config) | used by the Lid switch, stored in Home Assistant |
-| Sound | switch (config) | |
-| Cooling | switch (config) | patched firmware only (see [cooling-analysis.md](docs/cooling-analysis.md)); unavailable on stock firmware |
-| Cooling set point | number (config) | 2–20 °C, 0.5 °C steps, off 1 °C below; patched firmware only |
-| Cooling running, Cooling state | binary sensor / diagnostic | from the heartbeat of the patched firmware |
-| Wi-Fi signal, Firmware, Last step, Last event code, Ringer mode, anti-pinch currents, door check times, Update progress, Last seen, Connected, Temperature check | diagnostic | |
+| Ringer mode | select (config) | normal / smart (stops when the pet arrives) |
+| LED schedule, Sound schedule + from/until | selects, times (config) | always / time window; times in local time, stored as UTC on the device |
+| Restart, Reconnect Wi-Fi, Status refresh | buttons (diagnostic) | |
+| Acknowledge anti-pinch / power loss / lid motor / plate motor / cooling fault | buttons (diagnostic) | `DEVICE_RESUME_SERVICE` |
+| Factory reset | button (config) | disabled by default; erases settings and plans, keeps the binding |
+| Cooling fault, Probe fault, Lid motor fault, Plate motor fault, Power loss over 8 h, Battery operation, IR sensor fault | problem binary sensors | from the device's event codes; cleared by the device or the matching button |
+| Active faults, Last event, Last event code, Diagnostic log | diagnostic sensors | |
+| Wi-Fi signal/network, Firmware, Last step, Plate homing, Power source, Battery, Update progress, Last seen, Connected, Cooling state | diagnostic | Battery, Auto threshold and Food grating (raw values) are disabled by default |
+
+Not exposed on purpose: `UNBIND` (stops cooling, no benefit), `DEVICE_CONFIG_SYNC` (does nothing),
+`powerMode` and `irSensorIdenTimeout` (no effect in 3.0.18).
 
 ## Actions
 
 | Action | What it does |
 |---|---|
-| `polar_local.set_plans` | Replaces all plans on the Polar. `plans`: list of `{plate, time, date?, duration?, need_thaw?}`; local time; without `date` the next occurrence is used |
+| `polar_local.set_plans` | Replaces all plans on the Polar. `plans`: list of `{plate, time, date?, duration?, need_thaw?, enable_audio?, audio_times?}`; local time; without `date` the next occurrence is used. Optional `opt_code` |
 | `polar_local.clear_plans` | Removes all plans |
 | `polar_local.feed_now` | Opens now (`plate`, `duration` optional) |
 | `polar_local.stop_feeding` | Closes the lid |
-| `polar_local.send_command` | Raw JSON command for experiments (`topic`: service/config/ota/…) |
+| `polar_local.resume_fault` | Acknowledges a fault (`anti_pinch`, `power_off`, `door_motor`, `plate_motor`, `cooling`) |
+| `polar_local.change_wifi` | Moves the Polar to another Wi-Fi (`ssid`, `password`) – a wrong password needs a new app setup |
+| `polar_local.firmware_update` | `OTA_UPGRADE` with `url` and `version`; no signature check, no rollback |
+| `polar_local.send_command` | Raw JSON command for experiments (`topic`: service/config/ota/system/…) |
 
 Example – plan the next three meals after refilling (one plate per meal, each plate
 served once, so food never stays longer than 24 h):
@@ -192,6 +206,7 @@ thaw), opens at the given time and keeps the lid open while the pet eats.
 * Cooling control: stock 3.0.14/3.0.18 ignore `coolSwitch` (it is stored but never read). A
   patched firmware makes cooling switchable and the set point adjustable; the integration
   supports it, the image itself is not distributed.
+* Re-send the LED/sound time windows automatically after a DST change (they are stored in UTC).
 
 ## Credits
 
