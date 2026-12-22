@@ -1,6 +1,10 @@
 {
   "domain": "polar_local",
   "name": "PETLIBRO Polar (local)",
+  "after_dependencies": [
+    "bluetooth",
+    "network"
+  ],
   "codeowners": [
     "@sweidinger"
   ],
@@ -13,5 +17,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/sweidinger/ha-polar-local/issues",
   "requirements": [],
-  "version": "0.3.2"
+  "version": "0.4.0"
 }

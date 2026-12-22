@@ -59,6 +59,8 @@ class PolarHub:
         }
         self._pending: dict[str, dict[str, Any]] = {}
         self._pending_resume: dict[str, str] = {}
+        self._binding_hold = False
+        self._held_binding: str | None = None
 
     @property
     def tz(self) -> ZoneInfo:
@@ -130,9 +132,15 @@ class PolarHub:
         elif kind == "system" and cmd == "BINDING":
             # The device asks for binding after a reset or a lost binding state and
             # stays in that loop (no plans, no cooling) until the cloud answers.
-            _LOGGER.info("Polar %s requests binding, confirming locally", self.serial)
-            self.hass.async_create_task(
-                self._publish("system", p.binding_reply(data.get("msgId", ""))))
+            # While Bluetooth provisioning runs the answer is held back: a bound
+            # device leaves provisioning mode at once.
+            if self._binding_hold:
+                self._held_binding = data.get("msgId", "")
+                _LOGGER.info("Polar %s requests binding, held during provisioning", self.serial)
+            else:
+                _LOGGER.info("Polar %s requests binding, confirming locally", self.serial)
+                self.hass.async_create_task(
+                    self._publish("system", p.binding_reply(data.get("msgId", ""))))
         elif kind == "ntp" and cmd == "NTP":
             self.hass.async_create_task(
                 self._publish("ntp", p.ntp_reply(data.get("msgId", ""), self.tz)))
@@ -296,6 +304,35 @@ class PolarHub:
         await self._command("RESTORE")
         self.state["plans"] = []
         self._changed()
+
+    async def async_unbind(self) -> None:
+        """UNBIND: the device stops cooling and opens Bluetooth/AP provisioning until bound again."""
+        await self._command("UNBIND")
+
+    def _set_binding_hold(self, hold: bool) -> None:
+        self._binding_hold = hold
+        if not hold and self._held_binding is not None:
+            msg_id, self._held_binding = self._held_binding, None
+            _LOGGER.info("Polar %s: answering the held binding request", self.serial)
+            self.hass.async_create_task(self._publish("system", p.binding_reply(msg_id)))
+
+    async def async_ble_provision(self, *, ssid: str, psk: str, host: str, port: int,
+                                  user_id: str, enter_setup: bool, match_mac: bool,
+                                  find_timeout: float) -> dict[str, Any]:
+        """Re-provision this Polar over Bluetooth (Wi-Fi + broker), binding stays local."""
+        from .ble_provision import async_provision
+
+        mac = p.normalize_mac(self.state.get("mac")) if match_mac else None
+        self._set_binding_hold(True)
+        try:
+            if enter_setup:
+                await self.async_unbind()
+            result = await async_provision(
+                self.hass, ssid=ssid, psk=psk, host=host, port=port,
+                user_id=user_id, mac=mac, find_timeout=find_timeout)
+        finally:
+            self._set_binding_hold(False)
+        return result.as_dict()
 
     async def async_change_wifi(self, ssid: str, psk: str) -> None:
         await self._command("WIFI_CHANGE_SERVICE", **p.wifi_change_fields(ssid, psk))

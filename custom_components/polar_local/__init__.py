@@ -8,7 +8,7 @@ import voluptuous as vol
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -18,6 +18,7 @@ from . import protocol as p
 from .const import (
     CONF_SERIAL,
     DOMAIN,
+    SERVICE_BLE_PROVISION,
     SERVICE_CHANGE_WIFI,
     SERVICE_CLEAR_PLANS,
     SERVICE_FEED_NOW,
@@ -76,6 +77,17 @@ OTA_SCHEMA = vol.Schema({
     vol.Optional("device_id"): cv.string,
     vol.Required("url"): cv.url,
     vol.Required("version"): vol.All(cv.string, vol.Length(min=1, max=31)),
+})
+BLE_PROVISION_SCHEMA = vol.Schema({
+    vol.Optional("device_id"): cv.string,
+    vol.Required("ssid"): vol.All(cv.string, vol.Length(min=1, max=32)),
+    vol.Required("password"): vol.All(cv.string, vol.Length(max=64)),
+    vol.Optional("host"): cv.string,
+    vol.Optional("port", default=1883): cv.port,
+    vol.Optional("user_id", default="1"): vol.All(cv.string, vol.Match(r"^[1-9][0-9]{0,9}$")),
+    vol.Optional("enter_setup", default=True): cv.boolean,
+    vol.Optional("match_mac", default=True): cv.boolean,
+    vol.Optional("timeout", default=120): vol.All(vol.Coerce(int), vol.Range(10, 600)),
 })
 SEND_SCHEMA = vol.Schema({
     vol.Optional("device_id"): cv.string,
@@ -173,3 +185,25 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_RESUME, resume, schema=RESUME_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_CHANGE_WIFI, change_wifi, schema=WIFI_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_FIRMWARE_UPDATE, firmware_update, schema=OTA_SCHEMA)
+
+    async def ble_provision(call: ServiceCall) -> ServiceResponse:
+        from homeassistant.components.network import async_get_source_ip
+
+        from .ble_provision import ProvisionError
+
+        hub = _hub_for(hass, call)
+        host = call.data.get("host") or await async_get_source_ip(hass)
+        try:
+            return await hub.async_ble_provision(
+                ssid=call.data["ssid"], psk=call.data["password"], host=host,
+                port=call.data["port"], user_id=call.data["user_id"],
+                enter_setup=call.data["enter_setup"], match_mac=call.data["match_mac"],
+                find_timeout=call.data["timeout"])
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        except ProvisionError:
+            raise
+
+    hass.services.async_register(DOMAIN, SERVICE_BLE_PROVISION, ble_provision,
+                                 schema=BLE_PROVISION_SCHEMA,
+                                 supports_response=SupportsResponse.OPTIONAL)
