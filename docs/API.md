@@ -25,7 +25,7 @@ with 3.0.14* – it may or may not exist there.
 The broker address is stored in the device (NVS, list with backup addresses, scheme `mqtt://`
 or `mqtts://`). There is no hard-coded Petlibro host in 3.0.18, so a DNS override for
 `mqtt.us.petlibro.com` is enough to move the device to another broker.
-`DEVICE_CONFIG_SYNC` (below) rewrites the stored address.
+`DEVICE_CONFIG_SYNC` does **not** change it: 3.0.18 only logs the addresses it receives.
 
 ### Topics
 
@@ -39,7 +39,8 @@ or `mqtts://`). There is no hard-coded Petlibro host in 3.0.18, so a DNS overrid
 | `service` | commands and their replies |
 | `config` | replies to `ATTR_SET_SERVICE` / `DEVICE_CONFIG_SYNC` |
 | `ota` | firmware update command, progress, result |
-| `system`, `broadcast` | present in 3.0.18, not observed |
+| `system` | `BINDING` request after a reset / lost binding; answered on `system/sub` (see [Binding](#binding)) |
+| `broadcast` | present in 3.0.18, not observed |
 
 ### Rules a local “cloud” must follow
 
@@ -62,7 +63,8 @@ The device replies on `service/post` (or `config/post`) with the same `msgId` an
 
 | cmd | topic | content | 3.0.14 | 3.0.18 |
 |---|---|---|---|---|
-| `HEARTBEAT` | heart | `rssi`, `wifiType`, `count`, `temperature` (°C, compartment NTC) | ✅ | ✅ |
+| `HEARTBEAT` | heart | `rssi`, `wifiType`, `count`, `temperature` (°C, compartment NTC); patched firmware adds `cooling`, `coolState`, `coolSwitch`, `coolTarget` | ✅ | ✅ |
+| `BINDING` | system | `msgId`, `publicKey` – repeated every ~3 min until answered with `{"cmd":"BINDING","msgId":<same>,"code":0}` | – | ✅ |
 | `NTP` | ntp | `ts` (device clock), `msgId` | ✅ | ✅ |
 | `DEVICE_START_EVENT` | event | `pid`, `mac`, `hardwareVersion`, `softwareVersion` | ✅ | ✅ |
 | `ATTR_PUSH_EVENT` | event | full settings after start (see [Settings](#settings)); later only changed keys, e.g. `platePosition` + `foodGratingSwitch`, `lightSwitch` + `lightAgingType`, or empty `{}` as receipt of an `ATTR_SET_SERVICE` | ✅ | ✅ |
@@ -111,7 +113,7 @@ The device replies on `service/post` (or `config/post`) with the same `msgId` an
 | `DEVICE_FUNCTION_TEST_SERVICE` | service | `action: "AUDIO"` – plays the bell (only `AUDIO` supported) | ✅ | ✅ |
 | `ATTR_SET_SERVICE` | service | any of the [settings](#settings) | ✅ | ✅ |
 | `GET_SOME_ATTR_SERVICE` | service | `attrKeys` – in practice only answers `zeroState` | ✅ | ✅ |
-| `DEVICE_CONFIG_SYNC` | service | `mqttAddr: [{host, port}]`, `httpsAddr` – rewrites the stored broker list | ✅ | ✅ |
+| `DEVICE_CONFIG_SYNC` | service | `mqttAddr: [{host, port}]`, `httpsAddr` – only logged and acknowledged, nothing is stored | ✅ | ✅ |
 | `OTA_UPGRADE` | **ota** | `url` (https), `upgradeType: 1`, `targetSoftwareVersion`, `md5`, `sha256` (base64), `signatureType: 1` | ✅ | ✅ |
 | `DEVICE_RESUME_SERVICE` | service | clears an error state (anti-pinch, door/plate motor stuck, cooling abnormal, power off > 8 h) | – | 🔎 |
 | `WIFI_CHANGE_SERVICE`, `WIFI_RECONNECT_SERVICE` | service | – | – | 🔎 |
@@ -149,13 +151,13 @@ Toggles with a time window (`*AgingType`, `*StartTimeUtc`, `*EndTimeUtc`, `*Time
 | `temperatureCheckSwitch` | bool | ✅ | ✅ | |
 | `doorCheckSignalTime`, `doorNotcheckSignalTime` | s | ✅ | ✅ | |
 | `doorStuckCurrent`, `plateStuckCurrent` | mA (400) | ✅ | ✅ | **anti-pinch thresholds – do not change** |
-| `coolSwitch` (+`coolAgingType`, `coolStartTimeUtc`, `coolEndTimeUtc`, `coolTimes`) | bool | ❌ | ❌ | accepted (`code: 0`) but without effect on both versions (temperature and cooling rotation unchanged for 45–90 min); not reported back |
+| `coolSwitch` (+`coolAgingType`, `coolStartTimeUtc`, `coolEndTimeUtc`, `coolTimes`) | bool | ❌ | ❌ | stored but never read on stock firmware ([cooling-analysis.md](cooling-analysis.md)); the patched firmware uses `coolSwitch`+`coolAgingType` to switch cooling and `coolTimes` (0.1 °C, sent together with both time fields) as set point |
 | `enableLight`, `enableSound`, `powerType`, `powerMode`, `electricQuantity`, `wifiSsid` | read-only | ✅ | ✅ | `electricQuantity` = AA battery level (meaningless without batteries) |
 
 ## Behaviour worth knowing
 
-* **Cooling runs permanently** (Peltier, ~7–8 K below room temperature, verified overnight
-  without plans). It pauses only for the plate being thawed.
+* **Cooling is a thermostat:** on above 13.0 °C, off below 12.0 °C (compartment probe), not
+  while the lid moves and not in the 30 min thaw window before a meal.
 * **Rotation while cooling:** the plates are rotated one position about every 30 min
   (“cooling timeout rotation”), paused during thaw/feeding and while plans are pending.
   3.0.18 fixes an occasional *continuous* rotation.
@@ -163,19 +165,17 @@ Toggles with a time window (`*AgingType`, `*StartTimeUtc`, `*EndTimeUtc`, `*Time
   press, `UNBIND`, or NTP reply `code: 2030`) → it stops cooling and blinks white.
   It also stops cooling on battery power.
 * **Plans live on the device** (NVS) and run without any broker connection.
-* **`coolSwitch` is inert** (confirmed by static analysis of the 3.0.18 image, see
-  [cooling-analysis.md](cooling-analysis.md)). The cooling controller decides on/off from an
-  internal enable-flag that only its own thaw scheduler and 24-hour "cooling-abnormal"
-  state machine write — plus the battery and binding gates above. The `coolSwitch`/`cool*`
-  settings parsed from `ATTR_SET_SERVICE` are stored but never reach that controller, so you
-  cannot turn cooling off over MQTT on either firmware.
+* **`coolSwitch` is inert on stock firmware** – stored, never read; see
+  [cooling-analysis.md](cooling-analysis.md), which also describes the patched firmware.
 
 ## Firmware update
 
 The cloud sends `OTA_UPGRADE` on `.../device/ota/sub`. The device downloads the image itself
 (needs internet), reports `OTA_PROGRESS`, `OTA_INFORM {"state": 1}`, reboots and reconnects
 with the new `softwareVersion`. Only the ESP image header/hash is validated
-(no signature check found in 3.0.18; secure boot via eFuse not verified).
+(no signature check in 3.0.18, no secure boot or flash encryption on the tested device).
+`md5`/`sha256`/`signatureType` are ignored, plain HTTP URLs work, and an image whose app
+version equals the running one is refused ("image header verification failed").
 
 Known images:
 

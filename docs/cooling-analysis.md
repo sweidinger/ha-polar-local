@@ -1,61 +1,67 @@
-# Is the cooling controllable? — static analysis of firmware 3.0.18
+# Cooling in the Polar (AF109) — static analysis of firmware 3.0.14 / 3.0.18
 
-**Question:** The firmware accepts `coolSwitch` (and `coolAgingType`, `coolStartTimeUtc`,
-`coolEndTimeUtc`, `coolTimes`) in `ATTR_SET_SERVICE`, but sending `coolSwitch:false` had no
-measurable effect on the real device (compartment temperature flat at ~13 °C for 45–90 min,
-plate rotation continued). This note explains why, from the firmware itself.
+This replaces an earlier, partly wrong version of this note (it described an "enable flag
+with four writers"; the real logic is a plain thermostat). Analysis of a full flash dump
+(ESP32-C3, ESP-IDF 4.4.6, unencrypted, no secure boot), disassembled with Capstone and
+partly emulated with Unicorn. Addresses are from the 3.0.18 image; 3.0.14 is
+instruction-identical in all 29 cooling functions (addresses shifted by −0xA8).
 
-**Method:** The OTA image `PLAF109_OTA_030018.bin` is an unencrypted ESP-IDF app for the
-ESP32-C3 (RISC-V). Segments were disassembled with Capstone (RV32-IMC) and pointer loads
-(`lui`/`auipc` + `addi`/load/store) were resolved to recover which code references which
-string and RAM address. Addresses below are from this image and are informational.
+## `coolSwitch` and friends are stored, never used
 
-## What the cooling controller actually checks
+`ATTR_SET_SERVICE` (handler `0x4201A380`) parses `coolSwitch`, `coolAgingType`,
+`coolStartTimeUtc`, `coolEndTimeUtc` and `coolTimes` and stores them in the NVS blob
+`dev.attr_info` (offsets `0x34` switch, `0x35` aging type, `0x36–0x39` window, `0x3A` u16
+`coolTimes`). `coolTimes` and the window are only stored when all three are sent. None of
+the 12 readers of `dev.attr_info` reads `0x34–0x3A`; the cooling module only reads the stored
+error status at `0x57/0x58`. They are not reported back either. That is why sending
+`coolSwitch: false` has no effect on stock firmware.
 
-The decision to run the Peltier is made by a controller in the `0x42015xxx–0x42017xxx`
-region. Its start routine (`start_cooling`, prologue at `0x42016af2`) does, in order:
+## The cooling controller
 
-1. **Battery check** — if running on battery it logs *"Battery power, not start cooling"* and
-   returns without enabling (string `0x3c1243b4`, logged at `0x42016b5a`).
-2. **State check** — global cooling state at `0x3fc9a7d8` (`2` = cooling active); if already
-   active it does nothing.
-3. Otherwise it sets the state and starts the Peltier, logging *"Cooling start event"*
-   (`0x420101fa`).
+State struct at `0x3FC9A7D8`: `+0x00` state (`1` init, `2` cooling, `3` stopped, `4` error),
+`+0x08` temperature (float), `+0x0C` lid state, `+0x14` start time of the current run,
+`+0x18` "feeding within 30 min" (thaw window).
 
-The periodic controller (around `0x42016dee`) additionally:
+Periodic task `0x420170F4` → tick `0x42016DA8`:
 
-- stops cooling on battery (*"Battery power detected, stopping cooling"*, `0x42016e7a`), and
-- gates **starting** on a one-byte **cooling-enable flag** at `0x3fc9a810`
-  (`cool_info` struct base `0x3fc9a800`, offset `0x10`), read at `0x42016e00`, `0x42017120`,
-  `0x4201717c`.
+1. Not bound (byte `0x3FC9ADB0` = 0) → cooling off, end of tick (`0x42016D08`).
+2. On battery → cooling off, end of tick.
+3. Probe or cooling fault flag set → cooling forced on (thermostat bypassed).
+4. Thaw before a meal: the plate is rotated to the front (`0x42016460`).
+5. **Thermostat on** (`0x42016B82`): temperature **> 13.0 °C**, lid not moving/open, no thaw
+   window → `cooling_start` (state 2, `PTC_EN` high).
+6. **Thermostat off** (`0x42016D64`): cooling and temperature **< 12.0 °C** → `cooling_stop`.
+7. Rotation: after 1800 s of continuous cooling (3600 s in night mode) the plate is rotated
+   one position ("cooling timeout rotation"), skipped during feeding, thaw and pending plans.
 
-## Who writes the enable flag
+`PTC_EN` is pin 12 of the AW9523B I²C port expander and is only written by this module.
+The internal events `0x4401001E/1F` are compared but never raised.
 
-The flag at `0x3fc9a810` is written at exactly four sites, **all inside the cooling module**:
+## Other commands checked
 
-| site | write | meaning |
-|---|---|---|
-| `0x42015820` | `sb a5,0x10(..)` | set from the thaw/period logic |
-| `0x420159b8` | `sw zero,0x10(..)` | zeroed in a struct reset |
-| `0x42015c9e` | `sb zero,0x10(..)` | cleared (disable) |
-| `0x42015d5c` | `sb 1,0x10(..)` | set to 1 by the 24-hour "cooling-abnormal" state machine |
+* `DEVICE_CONFIG_SYNC` (`0x42019262`) parses `mqttAddr` (array of `{host, port}` or string)
+  and `httpsAddr`, **only logs them** and replies. Nothing is stored, so it cannot move the
+  device to another broker.
+* `DEVICE_FUNCTION_TEST_SERVICE` (`0x42018B94`) supports only `action: "AUDIO"`.
+* `DEVICE_START_EVENT` reports `softwareVersion` from a hard-coded string (`0x3C128EB8`), not
+  from the app descriptor.
+* `OTA_UPGRADE` needs `url`, `upgradeType`, `targetSoftwareVersion` (or `version`); `md5`,
+  `sha256` and `signatureType` are ignored, plain HTTP works, the image's app version must
+  differ from the running one ("image header verification failed" otherwise). No rollback.
 
-None of these are in the settings path.
+## Patched firmware (not distributed)
 
-## Where `coolSwitch` goes instead
+A small patch on top of 3.0.18 (`3.0.20` on the author's device) makes cooling controllable;
+the image is not published because it contains PETLIBRO's model-wide credential strings.
+What it changes:
 
-`coolSwitch` is parsed in the `ATTR_SET_SERVICE` handler (`0x4201a730`, key string
-`0x3c12513c`): the boolean is read and stored into the settings struct (`sb a0,0x1fc(sp)` at
-`0x4201a744`), then the struct is handed to the settings/NVS apply function. That value is
-persisted, but **no read of it occurs anywhere in the cooling controller** — the enable flag
-it would need to touch has only the four internal writers above.
+* In the tick, the binding check is wrapped: when `coolSwitch == 0` **and**
+  `coolAgingType != 0`, running cooling is stopped and the tick ends (as if unbound).
+  Unset values (0/0, the factory state) keep the original behaviour.
+* The two thermostat thresholds come from `coolTimes` (tenths of °C, 20–200, rounded to
+  0.5 °C): on above the set point, off 1.0 °C below. Unset/invalid → 13.0/12.0 °C.
+* `HEARTBEAT` carries `cooling` (bool, state = 2), `coolState` (0–4), `coolSwitch`
+  (effective, bool) and `coolTarget` (°C).
 
-## Conclusion
-
-On both 3.0.14 and 3.0.18 the cooling is autonomous: **always on while bound and on mains
-power**, pausing only per-plate during the 30-minute thaw before a feeding. `coolSwitch` and
-the `cool*` time-window fields are parsed and stored but not wired to the controller, so they
-cannot turn cooling off or schedule it over MQTT. They are most likely reserved for a feature
-PETLIBRO has not enabled. If a later firmware wires them up, re-running the test
-(`send_command` with `{"cmd":"ATTR_SET_SERVICE","coolSwitch":false,"coolAgingType":1}` and
-watching the temperature) will show it, and the switch can be added back to the integration.
+The integration exposes these as *Cooling*, *Cooling set point*, *Cooling running* and
+*Cooling state*; on stock firmware they stay unavailable.

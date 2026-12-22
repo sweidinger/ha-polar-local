@@ -44,3 +44,18 @@ def test_plan_entry_validates():
         p.plan_entry(4, when, 5)
     with pytest.raises(ValueError):
         p.plan_entry(1, when, 0)
+
+
+def test_binding_reply():
+    r = p.binding_reply("AF05X1")
+    assert r == {**r, "cmd": "BINDING", "msgId": "AF05X1", "code": 0}
+    assert len(r["linkId"]) == 32
+
+
+def test_cool_target_fields():
+    assert p.cool_target_fields(11) == {"coolStartTimeUtc": "00:00", "coolEndTimeUtc": "00:00", "coolTimes": 110}
+    assert p.cool_target_fields(7.74)["coolTimes"] == 75
+    assert p.snap_cool_target(2.0) == 2.0 and p.snap_cool_target(20) == 20.0
+    for bad in (1.5, 20.5, -3):
+        with pytest.raises(ValueError):
+            p.cool_target_fields(bad)

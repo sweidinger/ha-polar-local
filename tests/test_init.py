@@ -138,3 +138,59 @@ async def test_config_flow(hass, mqtt_mock):
     assert result["errors"] == {"serial": "invalid_serial"}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"serial": SN.lower(), "name": "Polar"})
     assert result["type"] == "create_entry" and result["data"] == {"serial": SN}
+
+
+async def test_binding_request_is_confirmed(hass, mqtt_mock):
+    await _setup(hass, mqtt_mock)
+    async_fire_mqtt_message(hass, f"{BASE}/system/post", json.dumps(
+        {"cmd": "BINDING", "msgId": f"{SN}1", "ts": 1, "publicKey": "x"}))
+    await hass.async_block_till_done()
+    reply = _sent(mqtt_mock, "system")
+    assert len(reply) == 1
+    assert reply[0]["cmd"] == "BINDING" and reply[0]["msgId"] == f"{SN}1" and reply[0]["code"] == 0
+    assert reply[0]["code"] != 2030 and reply[0]["linkId"]
+
+
+async def test_cooling_entities_patched_firmware(hass, mqtt_mock):
+    await _setup(hass, mqtt_mock)
+    sw, tgt = _eid(hass, "switch", "cooling_enabled"), _eid(hass, "number", "cool_target")
+    run, st = _eid(hass, "binary_sensor", "cooling"), _eid(hass, "sensor", "cool_state")
+
+    # stock firmware: heartbeat without cooling fields -> entities unavailable
+    async_fire_mqtt_message(hass, f"{BASE}/heart/post", json.dumps({"cmd": "HEARTBEAT", "temperature": 13.1}))
+    await hass.async_block_till_done()
+    for eid in (sw, tgt, run, st):
+        assert hass.states.get(eid).state == "unavailable"
+
+    async_fire_mqtt_message(hass, f"{BASE}/heart/post", json.dumps(
+        {"cmd": "HEARTBEAT", "temperature": 12.75, "cooling": True, "coolState": 2,
+         "coolSwitch": True, "coolTarget": 13}))
+    await hass.async_block_till_done()
+    assert hass.states.get(run).state == "on"
+    assert hass.states.get(st).state == "cooling"
+    assert hass.states.get(sw).state == "on"
+    assert float(hass.states.get(tgt).state) == 13.0
+
+    mqtt_mock.async_publish.reset_mock()
+    await hass.services.async_call("switch", "turn_off", {"entity_id": sw}, blocking=True)
+    cmd = _sent(mqtt_mock, "service")[-1]
+    assert cmd["cmd"] == "ATTR_SET_SERVICE" and cmd["coolSwitch"] is False and cmd["coolAgingType"] == 1
+    async_fire_mqtt_message(hass, f"{BASE}/config/post", json.dumps(
+        {"cmd": "ATTR_SET_SERVICE", "msgId": cmd["msgId"], "code": 0}))
+    await hass.async_block_till_done()
+    assert hass.states.get(sw).state == "off"
+
+    await hass.services.async_call("number", "set_value", {"entity_id": tgt, "value": 10.6}, blocking=True)
+    cmd = _sent(mqtt_mock, "service")[-1]
+    assert cmd["coolTimes"] == 105
+    assert cmd["coolStartTimeUtc"] == "00:00" and cmd["coolEndTimeUtc"] == "00:00"
+    async_fire_mqtt_message(hass, f"{BASE}/config/post", json.dumps(
+        {"cmd": "ATTR_SET_SERVICE", "msgId": cmd["msgId"], "code": 0}))
+    await hass.async_block_till_done()
+    assert float(hass.states.get(tgt).state) == 10.5
+
+    async_fire_mqtt_message(hass, f"{BASE}/heart/post", json.dumps(
+        {"cmd": "HEARTBEAT", "temperature": 12.0, "cooling": False, "coolState": 4,
+         "coolSwitch": False, "coolTarget": 10.5}))
+    await hass.async_block_till_done()
+    assert hass.states.get(run).state == "off" and hass.states.get(st).state == "error"
