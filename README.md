@@ -133,6 +133,9 @@ Going back to the cloud: delete the DNS record and power-cycle the Polar.
 | Volume, Close delay, Ringer interval/duration, IR detection time | number (config) | written to the device |
 | Max. open duration | number (config) | used by the Lid switch, stored in Home Assistant |
 | Sound | switch (config) | |
+| Cooling | switch (config) | patched firmware only (see [cooling-analysis.md](docs/cooling-analysis.md)); unavailable on stock firmware |
+| Cooling set point | number (config) | 2–20 °C, 0.5 °C steps, off 1 °C below; patched firmware only |
+| Cooling running, Cooling state | binary sensor / diagnostic | from the heartbeat of the patched firmware |
 | Wi-Fi signal, Firmware, Last step, Last event code, Ringer mode, anti-pinch currents, door check times, Update progress, Last seen, Connected, Temperature check | diagnostic | |
 
 ## Actions
@@ -162,6 +165,9 @@ thaw), opens at the given time and keeps the lid open while the pet eats.
 
 ## Troubleshooting
 
+* **Stuck after a reset / white blinking:** the Polar asks for binding on `system/post`; the
+  integration answers it automatically (since 0.2.0). Cancel a half-finished app setup instead
+  of resetting again.
 * **Not connected:** check that `mqtt.us.petlibro.com` resolves to Home Assistant *for the
   Polar* and that the Mosquitto log shows `New client connected ... as <SERIAL>`.
   A `not authorised` means the login/ACL is wrong.
@@ -183,7 +189,9 @@ thaw), opens at the given time and keeps the lid open while the pet eats.
   provisioning service (`seq`/`type` framed messages with `wifiSsid`, password, MQTT config and
   `user_id`, no app-level encryption found) plus AP-mode and SmartConfig fallbacks; the
   message format still has to be decoded.
-* Cooling control: `coolSwitch` is accepted by 3.0.14 and 3.0.18 but has no effect (tested). Cooling always runs.
+* Cooling control: stock 3.0.14/3.0.18 ignore `coolSwitch` (it is stored but never read). A
+  patched firmware makes cooling switchable and the set point adjustable; the integration
+  supports it, the image itself is not distributed.
 
 ## Credits
 
