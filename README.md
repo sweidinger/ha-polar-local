@@ -133,8 +133,8 @@ Everything firmware 3.0.18 can do is exposed (see [docs/API.md](docs/API.md)). E
 | Cooling, Cooling set point | switch, number | *patched*; set point 2–20 °C, off 1 °C below |
 | Lid open, Pet at bowl, Cooling running | binary sensors | `Cooling running` *patched* |
 | Temperature, Next feeding | sensors | next plan with all plans as attributes |
-| Sound, Temperature check | switches (config) | |
-| Volume, Close delay, Ringer interval/duration, Lid check times | numbers (config) | |
+| Sound, Show temperature faults on LED | switches (config) | the latter only decides whether probe/cooling faults turn the status LED red |
+| Volume, Close delay, Ringer interval/duration, Lid IR check time / run time without IR check | numbers (config) | IR anti-pinch window while the lid closes (defaults 4 s / 2 s) |
 | Anti-pinch lid/plate (mA) | numbers (config) | disabled by default – change only if you know why |
 | Max. open duration | number (config) | used by the Lid switch, stored in Home Assistant |
 | Ringer mode | select (config) | normal / smart (stops when the pet arrives) |
