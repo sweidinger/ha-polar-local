@@ -102,3 +102,47 @@ firmware_update:
       example: "3.0.21"
       selector:
         text:
+ble_provision:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: polar_local
+    ssid:
+      required: true
+      selector:
+        text:
+    password:
+      required: true
+      selector:
+        text:
+          type: password
+    host:
+      selector:
+        text:
+    port:
+      default: 1883
+      selector:
+        number:
+          min: 1
+          max: 65535
+          mode: box
+    user_id:
+      default: "1"
+      selector:
+        text:
+    enter_setup:
+      default: true
+      selector:
+        boolean:
+    match_mac:
+      default: true
+      selector:
+        boolean:
+    timeout:
+      default: 120
+      selector:
+        number:
+          min: 10
+          max: 600
+          unit_of_measurement: s

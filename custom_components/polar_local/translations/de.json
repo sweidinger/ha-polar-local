@@ -369,6 +369,48 @@
           "description": "Zielversion."
         }
       }
+    },
+    "ble_provision": {
+      "name": "Bluetooth-Einrichtung",
+      "description": "Setzt WLAN und Broker-Adresse per Bluetooth (Dienst 0xFFEE) – ohne Petlibro-App und ohne DNS-Umleitung. Versetzt den Polar zuerst per UNBIND in den Einrichtungsmodus, hält die BINDING-Antwort so lange zurück und bindet ihn danach lokal. Braucht einen Bluetooth-Proxy mit aktiven Verbindungen in Reichweite. Der MQTT-Login bleibt unverändert.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Einzurichtender Polar (nur bei mehreren nötig)."
+        },
+        "ssid": {
+          "name": "WLAN-Name",
+          "description": "2,4-GHz-Netz, bis 32 Byte."
+        },
+        "password": {
+          "name": "WLAN-Passwort",
+          "description": "Bis 64 Byte. Wird von der Integration nicht gespeichert."
+        },
+        "host": {
+          "name": "Broker-Adresse",
+          "description": "IP oder Hostname des MQTT-Brokers. Standard: die LAN-IP dieses Home Assistant."
+        },
+        "port": {
+          "name": "Broker-Port",
+          "description": "Standard 1883."
+        },
+        "user_id": {
+          "name": "Benutzer-ID",
+          "description": "Positive Zahl, die der Polar im BINDING als memberId sendet. Lokal ist jeder Wert recht."
+        },
+        "enter_setup": {
+          "name": "Erst Einrichtungsmodus starten",
+          "description": "UNBIND senden, damit der Polar die Bluetooth-Einrichtung öffnet. Aus, wenn er schon weiß blinkt."
+        },
+        "match_mac": {
+          "name": "MAC abgleichen",
+          "description": "Nur den Polar annehmen, dessen gesendete MAC zu diesem Gerät passt."
+        },
+        "timeout": {
+          "name": "Suchzeit",
+          "description": "Wie lange auf die Bluetooth-Werbung des Polar gewartet wird."
+        }
+      }
     }
   },
   "selector": {

@@ -79,3 +79,26 @@ def test_fault_tables_consistent():
         for code in raise_codes | clear_codes:
             assert code in p.EVENT_CODES
     assert set(p.RESUME_CLEARS) == set(p.RESUME_EVENTS)
+
+
+def test_ble_frames_and_answers():
+    from custom_components.polar_local import protocol as p
+
+    frame = p.ble_wifi_frame(7, "MeinWLAN", "x" * 9)
+    assert frame[:6] == b"DL\x01\x01\x07\x13" and frame[-1] == 0xFF
+    body = frame[4:6 + frame[5]]
+    crc = p.crc16_modbus(body)
+    assert frame[-3:-1] == bytes([crc & 0xFF, crc >> 8])
+    assert p.crc16_modbus(b"123456789") == 0x4B37
+    assert p.ble_broker_frame(2, "10.0.1.175", 1883, "4711")[6:] .startswith(b"\x0f10.0.1.175:1883\x044711")
+    assert p.ble_parse_answer(bytes.fromhex("444c0100090100ff")) == (1, 9, 0)
+    assert p.ble_parse_answer(bytes.fromhex("444c02000a0101ff")) == (2, 10, 1)
+    assert p.ble_parse_answer(b"DL\x01") is None
+    assert p.ble_mac_from_manufacturer({0x3412: b"\x56\x78\x9a\xbc"}) == "12:34:56:78:9a:bc"
+    assert p.normalize_mac("12-34-56-78-9A-BC") == "12:34:56:78:9a:bc"
+    import pytest
+    for bad in (lambda: p.ble_wifi_frame(1, "", "x"), lambda: p.ble_wifi_frame(1, "s" * 33, "x"),
+                lambda: p.ble_wifi_frame(1, "s", "x" * 65), lambda: p.ble_broker_frame(1, "h", 1883, "0"),
+                lambda: p.ble_broker_frame(1, "h" * 40, 1883, "1")):
+        with pytest.raises(ValueError):
+            bad()

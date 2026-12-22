@@ -312,3 +312,105 @@ async def test_schedules_ringer_and_settings(hass, mqtt_mock):
     plan_cmd = _sent(mqtt_mock, "service")[-1]
     assert plan_cmd["optCode"] == "PLATE_POSTPONE"
     assert plan_cmd["plans"][0]["enableAudio"] is True and plan_cmd["plans"][0]["audioTimes"] == 2
+
+
+async def test_ble_provision_holds_binding_and_binds_after(hass, mqtt_mock, monkeypatch):
+    """UNBIND first, BINDING held while provisioning runs, answered afterwards."""
+    from custom_components.polar_local import ble_provision
+
+    entry = await _setup(hass, mqtt_mock)
+    async_fire_mqtt_message(hass, f"{BASE}/event/post", json.dumps(
+        {"cmd": "DEVICE_START_EVENT", "msgId": "s1", "softwareVersion": "3.0.21", "mac": "12:34:56:78:9A:BC"}))
+    await hass.async_block_till_done()
+    calls = {}
+
+    async def fake_provision(hass_, **kw):
+        calls.update(kw)
+        # the unbound device asks for binding while we provision
+        async_fire_mqtt_message(hass_, f"{BASE}/system/post", json.dumps({"cmd": "BINDING", "msgId": "b1"}))
+        await hass_.async_block_till_done()
+        assert not _sent(mqtt_mock, "system"), "binding must be held during provisioning"
+        return ble_provision.ProvisionResult("AA:BB", kw["mac"], -60, "proxy", 0, 1)
+
+    monkeypatch.setattr(ble_provision, "async_provision", fake_provision)
+    result = await hass.services.async_call(
+        DOMAIN, "ble_provision", {"ssid": "MeinWLAN", "password": "x" * 9, "host": "10.0.1.175"},
+        blocking=True, return_response=True)
+    await hass.async_block_till_done()
+    assert [c["cmd"] for c in _sent(mqtt_mock, "service")].count("UNBIND") == 1
+    assert calls["mac"] == "12:34:56:78:9a:bc" and calls["port"] == 1883 and calls["user_id"] == "1"
+    assert result["wifi_status"] == 0 and result["mqtt_status"] == 1
+    binding = _sent(mqtt_mock, "system")
+    assert binding and binding[0]["msgId"] == "b1" and binding[0]["code"] == 0
+
+
+async def test_ble_provision_failure_releases_binding(hass, mqtt_mock, monkeypatch):
+    from homeassistant.exceptions import HomeAssistantError
+    from custom_components.polar_local import ble_provision
+
+    await _setup(hass, mqtt_mock)
+
+    async def failing(hass_, **kw):
+        raise ble_provision.ProvisionError("Kein Polar im Einrichtungsmodus gefunden")
+
+    monkeypatch.setattr(ble_provision, "async_provision", failing)
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN, "ble_provision", {"ssid": "x", "password": "y", "host": "10.0.1.175"},
+            blocking=True, return_response=True)
+    async_fire_mqtt_message(hass, f"{BASE}/system/post", json.dumps({"cmd": "BINDING", "msgId": "b2"}))
+    await hass.async_block_till_done()
+    assert _sent(mqtt_mock, "system")[-1]["msgId"] == "b2"
+
+
+async def test_ble_provision_flow_with_fake_polar(hass, monkeypatch):
+    """async_provision against a simulated device: frames, answers, error codes."""
+    import asyncio
+    from types import SimpleNamespace
+    from custom_components.polar_local import ble_provision, protocol as p
+    import homeassistant.components.bluetooth as bt
+    import bleak_retry_connector
+
+    info = SimpleNamespace(address="AA:BB:CC:DD:EE:FF", name="PLAF109", rssi=-61, source="proxy-buero",
+                           service_uuids=[p.BLE_SERVICE_UUID], manufacturer_data={0x3412: b"\x56\x78\x9a\xbc"})
+    monkeypatch.setattr(bt, "async_discovered_service_info", lambda hass_, connectable=True: [info])
+    monkeypatch.setattr(bt, "async_ble_device_from_address", lambda hass_, a, connectable=True: object())
+
+    class FakeClient:
+        def __init__(self, wifi_status):
+            self.wifi_status, self.cb, self.writes = wifi_status, None, []
+        async def start_notify(self, char, cb):
+            assert char == p.BLE_CHAR_NOTIFY
+            self.cb = cb
+        async def write_gatt_char(self, char, data, response=True):
+            assert char == p.BLE_CHAR_WRITE
+            self.writes.append(data)
+            ftype, seq = data[2], data[4]
+            status = self.wifi_status if ftype == 1 else 1
+            asyncio.get_running_loop().call_soon(self.cb, None, bytearray(b"DL" + bytes([ftype, 0, seq, 1, status]) + b"\xff"))
+        async def disconnect(self):
+            pass
+
+    client = FakeClient(0)
+
+    async def fake_connect(cls, device, name, max_attempts=4):
+        return client
+
+    monkeypatch.setattr(bleak_retry_connector, "establish_connection", fake_connect)
+    res = await ble_provision.async_provision(hass, ssid="MeinWLAN", password="x" * 9, host="10.0.1.175",
+                                              port=1883, user_id="1", mac="12:34:56:78:9a:bc")
+    assert res.wifi_status == 0 and res.mqtt_status == 1 and res.source == "proxy-buero"
+    assert client.writes[0] == p.ble_wifi_frame(1, "MeinWLAN", "x" * 9)
+    assert client.writes[1] == p.ble_broker_frame(2, "10.0.1.175", 1883, "1")
+
+    client = FakeClient(6)
+    with pytest.raises(ble_provision.ProvisionError, match="falsches Passwort"):
+        await ble_provision.async_provision(hass, ssid="MeinWLAN", password="y" * 6, host="10.0.1.175",
+                                            port=1883, user_id="1", mac=None)
+    with pytest.raises(ble_provision.ProvisionError, match="Kein Polar"):
+        monkeypatch.setattr(bt, "async_discovered_service_info", lambda hass_, connectable=True: [])
+        async def no_adv(*a, **k):
+            raise asyncio.TimeoutError
+        monkeypatch.setattr(bt, "async_process_advertisements", no_adv)
+        await ble_provision.async_provision(hass, ssid="x", password="y", host="h", port=1883,
+                                            user_id="1", mac="12:34:56:78:9a:bc", find_timeout=1)

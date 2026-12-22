@@ -369,6 +369,48 @@
           "description": "Target version string."
         }
       }
+    },
+    "ble_provision": {
+      "name": "Bluetooth provisioning",
+      "description": "Sets Wi-Fi and broker address over Bluetooth (service 0xFFEE) – no Petlibro app, no DNS override. Puts the Polar into setup mode with UNBIND first, holds the binding answer meanwhile and binds it locally afterwards. Needs a Bluetooth proxy with active connections in range. The MQTT login is not changed.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Polar to provision (only needed with several)."
+        },
+        "ssid": {
+          "name": "Wi-Fi name",
+          "description": "2.4 GHz network, up to 32 bytes."
+        },
+        "password": {
+          "name": "Wi-Fi password",
+          "description": "Up to 64 bytes. Not stored by the integration."
+        },
+        "host": {
+          "name": "Broker address",
+          "description": "IP or host of the MQTT broker. Default: this Home Assistant's LAN IP."
+        },
+        "port": {
+          "name": "Broker port",
+          "description": "Default 1883."
+        },
+        "user_id": {
+          "name": "User id",
+          "description": "Positive number, sent by the Polar as memberId in BINDING. Any value works locally."
+        },
+        "enter_setup": {
+          "name": "Enter setup mode first",
+          "description": "Send UNBIND so the Polar opens Bluetooth provisioning. Off if it is already blinking white."
+        },
+        "match_mac": {
+          "name": "Match MAC",
+          "description": "Only accept the Polar whose advertised MAC matches this device."
+        },
+        "timeout": {
+          "name": "Search time",
+          "description": "How long to wait for the Polar's Bluetooth advertisement."
+        }
+      }
     }
   },
   "selector": {
