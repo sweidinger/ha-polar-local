@@ -37,7 +37,7 @@ MQTT username/password, so the broker needs a login for exactly these credential
 * The Polar must have been set up **once with the Petlibro app**: Wi-Fi and broker address
   are provisioned via Bluetooth during pairing. Afterwards the
   cloud is no longer needed – the configuration survives reboots and firmware updates
-  (only a factory reset or a Wi-Fi change needs the app again).
+  (after a reset or for a Wi-Fi change, `polar_local.ble_provision` replaces the app).
 
 ## Setup
 
@@ -118,6 +118,16 @@ Optional, once everything works:
 
 Going back to the cloud: delete the DNS record and power-cycle the Polar.
 
+**Alternative without DNS override – Bluetooth:** once the Polar is known to the integration
+and Home Assistant has an active Bluetooth proxy within reach, run
+`polar_local.ble_provision` with your Wi-Fi name and password. The integration puts the Polar
+into setup mode (`UNBIND`), sends Wi-Fi and broker (Home Assistant's IP, port 1883) over
+Bluetooth and confirms the binding itself. The device then connects to Home Assistant's
+broker directly. The MQTT login is not part of provisioning – the broker still needs the
+captured credentials from steps 1–2. `UNBIND` resets the device settings to firmware defaults;
+the action saves them first and writes them back (with cooling set point and plans) after
+the restart, unless `restore_settings: false`.
+
 ## Entities
 
 Everything firmware 3.0.18 can do is exposed (see [docs/API.md](docs/API.md)). Entities marked
@@ -146,7 +156,8 @@ Everything firmware 3.0.18 can do is exposed (see [docs/API.md](docs/API.md)). E
 | Active faults, Last event, Last event code, Diagnostic log | diagnostic sensors | |
 | Wi-Fi signal/network, Firmware, Last step, Plate homing, Power source, Battery, Update progress, Last seen, Connected, Cooling state | diagnostic | Battery, Auto threshold and Food grating (raw values) are disabled by default |
 
-Not exposed on purpose: `UNBIND` (stops cooling, no benefit), `DEVICE_CONFIG_SYNC` (does nothing),
+Not exposed on purpose: `UNBIND` as a button (stops cooling and resets the settings; used only
+inside `ble_provision`), `DEVICE_CONFIG_SYNC` (does nothing),
 `powerMode` and `irSensorIdenTimeout` (no effect in 3.0.18).
 
 ## Actions
@@ -160,6 +171,7 @@ Not exposed on purpose: `UNBIND` (stops cooling, no benefit), `DEVICE_CONFIG_SYN
 | `polar_local.resume_fault` | Acknowledges a fault (`anti_pinch`, `power_off`, `door_motor`, `plate_motor`, `cooling`) |
 | `polar_local.change_wifi` | Moves the Polar to another Wi-Fi (`ssid`, `password`) – a wrong password needs a new app setup |
 | `polar_local.firmware_update` | `OTA_UPGRADE` with `url` and `version`; no signature check, no rollback |
+| `polar_local.ble_provision` | Bluetooth setup: `ssid`, `password`, optional `host` (default: Home Assistant's IP), `port` (1883), `user_id` ("1"), `enter_setup` (send `UNBIND` first, default on), `match_mac`, `restore_settings` (default on), `timeout`. Returns address, MAC, RSSI, proxy and both status codes |
 | `polar_local.send_command` | Raw JSON command for experiments (`topic`: service/config/ota/system/…) |
 
 Example – plan the next three meals after refilling (one plate per meal, each plate
@@ -196,12 +208,10 @@ thaw), opens at the given time and keeps the lid open while the pet eats.
 
 ## Roadmap
 
-* **Bluetooth provisioning from Home Assistant** – set up a new or reset Polar directly from
-  the config flow (via a local Bluetooth adapter or ESPHome Bluetooth proxies): send Wi-Fi and
-  the broker address pointing straight at Home Assistant, so no DNS override is needed. The
-  protocol is decoded (plain GATT service `0xFFEE`, `DL` frames, see
-  [docs/API.md](docs/API.md#bluetooth-provisioning)); the MQTT login is not part of it, so the
-  broker still needs the captured credentials.
+* **Bluetooth discovery in the config flow** – set up a brand-new Polar directly from
+  *Add integration*. Re-provisioning a known Polar already works with
+  `polar_local.ble_provision` (protocol in [docs/API.md](docs/API.md#bluetooth-provisioning));
+  a new device still needs its serial number and the captured credentials first.
 * Cooling control: stock 3.0.14/3.0.18 ignore `coolSwitch` (it is stored but never read). A
   patched firmware makes cooling switchable and the set point adjustable; the integration
   supports it, the image itself is not distributed.
