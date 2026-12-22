@@ -15,6 +15,13 @@ HEARTBEAT_TIMEOUT = 150        # seconds without heartbeat -> offline (device se
 
 PLATE_OPTIONS = ["plate_1", "plate_2", "plate_3"]
 
+# Heartbeat fields of the patched firmware (>= 3.0.20) -> hub state keys.
+HEARTBEAT_COOL_FIELDS = {
+    "cooling": "cooling", "coolState": "cool_state",
+    "coolSwitch": "cool_switch", "coolTarget": "cool_target",
+}
+COOL_STATES = {0: "starting", 1: "idle", 2: "cooling", 3: "stopped", 4: "error"}
+
 # Settings written with ATTR_SET_SERVICE and reported in the start ATTR_PUSH_EVENT.
 SETTING_KEYS = {
     "volume", "soundSwitch", "closeDoorTime", "ringerInterval", "ringerDuration",

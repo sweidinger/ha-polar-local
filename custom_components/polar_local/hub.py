@@ -19,6 +19,7 @@ from .const import (
     DEFAULT_IR_TIMEOUT,
     DEFAULT_MAX_OPEN,
     DOMAIN,
+    HEARTBEAT_COOL_FIELDS,
     HEARTBEAT_TIMEOUT,
     SETTING_KEYS,
     SIGNAL_UPDATE,
@@ -46,6 +47,8 @@ class PolarHub:
             "pet_near": False, "firmware": None, "hardware": None, "mac": None,
             "last_seen": None, "zero_state": None, "ota_progress": None,
             "plans": [],
+            # Kuehlstatus, nur von der gepatchten Firmware (>= 3.0.20) im Heartbeat
+            "cooling": None, "cool_state": None, "cool_switch": None, "cool_target": None,
         }
         for key in SETTING_KEYS:
             self.state[key] = None
@@ -119,6 +122,15 @@ class PolarHub:
                 s["temperature"] = round(float(data["temperature"]), 1)
             s["rssi"] = data.get("rssi")
             s["online"] = True
+            for src, dst in HEARTBEAT_COOL_FIELDS.items():
+                if src in data:
+                    s[dst] = data[src]
+        elif kind == "system" and cmd == "BINDING":
+            # The device asks for binding after a reset or a lost binding state and
+            # stays in that loop (no plans, no cooling) until the cloud answers.
+            _LOGGER.info("Polar %s requests binding, confirming locally", self.serial)
+            self.hass.async_create_task(
+                self._publish("system", p.binding_reply(data.get("msgId", ""))))
         elif kind == "ntp" and cmd == "NTP":
             self.hass.async_create_task(
                 self._publish("ntp", p.ntp_reply(data.get("msgId", ""), self.tz)))
@@ -213,6 +225,18 @@ class PolarHub:
         self._pending[cmd["msgId"]] = {k: v for k, v in fields.items()}
         await self._publish("service", cmd)
         self._changed()
+
+    async def async_set_cooling(self, enabled: bool) -> None:
+        """Enable/disable cooling (needs the patched firmware >= 3.0.20)."""
+        cmd = p.service("ATTR_SET_SERVICE", coolSwitch=bool(enabled), coolAgingType=1)
+        self._pending[cmd["msgId"]] = {"cool_switch": bool(enabled)}
+        await self._publish("service", cmd)
+
+    async def async_set_cool_target(self, celsius: float) -> None:
+        """Cooling set point (switch-on temperature, off 1.0 C below)."""
+        cmd = p.service("ATTR_SET_SERVICE", **p.cool_target_fields(celsius))
+        self._pending[cmd["msgId"]] = {"cool_target": p.snap_cool_target(celsius)}
+        await self._publish("service", cmd)
 
     async def async_set_max_open(self, minutes: int) -> None:
         self.prefs["maxOpen"] = int(minutes)

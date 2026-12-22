@@ -24,6 +24,9 @@
       },
       "sound": {
         "name": "Sound"
+      },
+      "cooling_enabled": {
+        "name": "Cooling"
       }
     },
     "binary_sensor": {
@@ -38,6 +41,9 @@
       },
       "online": {
         "name": "Connected"
+      },
+      "cooling": {
+        "name": "Cooling running"
       }
     },
     "select": {
@@ -81,6 +87,9 @@
       },
       "max_open": {
         "name": "Max. open duration"
+      },
+      "cool_target": {
+        "name": "Cooling set point"
       }
     },
     "sensor": {
@@ -122,6 +131,16 @@
       },
       "next_plan": {
         "name": "Next feeding"
+      },
+      "cool_state": {
+        "name": "Cooling state",
+        "state": {
+          "starting": "Starting",
+          "idle": "Idle",
+          "cooling": "Cooling",
+          "stopped": "Stopped",
+          "error": "Error"
+        }
       }
     }
   },

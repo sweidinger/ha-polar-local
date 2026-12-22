@@ -6,7 +6,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .entity import PolarDeviceEntity, PolarEntity
+from .entity import PolarCoolingEntity, PolarDeviceEntity, PolarEntity
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
@@ -18,6 +18,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
         StateBinary(hub, "temperature_check", t, "temperatureCheckSwitch", None,
                     EntityCategory.DIAGNOSTIC),
         Connected(hub, "online", t),
+        Cooling(hub, "cooling", t),
     ])
 
 
@@ -41,3 +42,14 @@ class Connected(PolarEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         return bool(self.s.get("online"))
+
+
+class Cooling(PolarCoolingEntity, BinarySensorEntity):
+    """Cooling element running (patched firmware >= 3.0.20)."""
+
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+
+    @property
+    def is_on(self) -> bool | None:
+        value = self.s.get("cooling")
+        return None if value is None else bool(value)

@@ -24,6 +24,9 @@
       },
       "sound": {
         "name": "Ton"
+      },
+      "cooling_enabled": {
+        "name": "Kühlung"
       }
     },
     "binary_sensor": {
@@ -38,6 +41,9 @@
       },
       "online": {
         "name": "Verbunden"
+      },
+      "cooling": {
+        "name": "Kühlung aktiv"
       }
     },
     "select": {
@@ -81,6 +87,9 @@
       },
       "max_open": {
         "name": "Max. Öffnungsdauer"
+      },
+      "cool_target": {
+        "name": "Kühl-Solltemperatur"
       }
     },
     "sensor": {
@@ -122,6 +131,16 @@
       },
       "next_plan": {
         "name": "Nächste Fütterung"
+      },
+      "cool_state": {
+        "name": "Kühlzustand",
+        "state": {
+          "starting": "Startet",
+          "idle": "Bereit",
+          "cooling": "Kühlt",
+          "stopped": "Gestoppt",
+          "error": "Fehler"
+        }
       }
     }
   },

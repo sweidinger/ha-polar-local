@@ -15,7 +15,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .entity import PolarDeviceEntity, PolarEntity
+from .const import COOL_STATES
+from .entity import PolarCoolingEntity, PolarDeviceEntity, PolarEntity
 
 DIAG = EntityCategory.DIAGNOSTIC
 
@@ -46,7 +47,8 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     for key, (field, dc, sc, unit, cat, dev) in SIMPLE.items():
         cls = DeviceSimpleSensor if dev else SimpleSensor
         entities.append(cls(hub, key, t, field, dc, sc, unit, cat))
-    entities += [LastSeen(hub, "last_seen", t), NextPlan(hub, "next_plan", t)]
+    entities += [LastSeen(hub, "last_seen", t), NextPlan(hub, "next_plan", t),
+                 CoolState(hub, "cool_state", t)]
     async_add_entities(entities)
 
 
@@ -99,3 +101,16 @@ class NextPlan(PolarEntity, SensorEntity):
             out.append({"start": dt_util.as_local(when).isoformat(), "plate": plan.get("plate"),
                         "duration": plan.get("feedingDuration"), "plan_id": plan.get("planId")})
         return {"plans": out}
+
+
+class CoolState(PolarCoolingEntity, SensorEntity):
+    """State of the cooling controller (patched firmware >= 3.0.20)."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(COOL_STATES.values())
+    _attr_entity_category = DIAG
+
+    @property
+    def native_value(self) -> str | None:
+        value = self.s.get("cool_state")
+        return None if value is None else COOL_STATES.get(int(value))

@@ -47,3 +47,11 @@ class PolarDeviceEntity(PolarEntity):
     @property
     def available(self) -> bool:
         return bool(self.s.get("online"))
+
+
+class PolarCoolingEntity(PolarDeviceEntity):
+    """Only available when the firmware reports the cooling fields (>= 3.0.20)."""
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.s.get("cooling") is not None

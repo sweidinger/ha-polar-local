@@ -8,7 +8,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .entity import PolarDeviceEntity
+from .entity import PolarCoolingEntity, PolarDeviceEntity
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
@@ -16,6 +16,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     async_add_entities([
         LidSwitch(hub, "lid", entry.title),
         SoundSwitch(hub, "sound", entry.title),
+        CoolingSwitch(hub, "cooling_enabled", entry.title),
     ])
 
 
@@ -47,3 +48,19 @@ class SoundSwitch(PolarDeviceEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.hub.async_set_attr(soundSwitch=False)
 
+
+class CoolingSwitch(PolarCoolingEntity, SwitchEntity):
+    """Allow cooling (patched firmware >= 3.0.20; stock firmware ignores coolSwitch)."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool | None:
+        value = self.s.get("cool_switch")
+        return None if value is None else bool(value)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.hub.async_set_cooling(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.hub.async_set_cooling(False)

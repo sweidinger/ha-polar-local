@@ -145,3 +145,31 @@ def feed_now_plan(plate: int, duration: int, local_now: datetime) -> dict[str, A
         "feedingDuration": duration,
         "feedNowState": True,
     }
+
+
+def binding_reply(msg_id: str) -> dict[str, Any]:
+    """Confirmation for the device's BINDING request (topic system/sub)."""
+    return {"cmd": "BINDING", "ts": now_ms(), "msgId": msg_id, "code": 0, "linkId": new_id()}
+
+
+COOL_TARGET_MIN = 2.0
+COOL_TARGET_MAX = 20.0
+
+
+def snap_cool_target(celsius: float) -> float:
+    """Round to the 0.5 C steps the patched firmware uses."""
+    value = round(float(celsius) * 2) / 2
+    if not COOL_TARGET_MIN <= value <= COOL_TARGET_MAX:
+        raise ValueError(f"cooling target must be {COOL_TARGET_MIN}..{COOL_TARGET_MAX} C, got {celsius}")
+    return value
+
+
+def cool_target_fields(celsius: float) -> dict[str, Any]:
+    """ATTR_SET fields for the set point of the patched firmware (>= 3.0.20).
+
+    The firmware keeps the set point in the otherwise unused ``coolTimes``
+    (tenths of a degree). It only stores ``coolTimes`` together with both
+    time fields, so they are sent as well.
+    """
+    return {"coolStartTimeUtc": "00:00", "coolEndTimeUtc": "00:00",
+            "coolTimes": int(round(snap_cool_target(celsius) * 10))}

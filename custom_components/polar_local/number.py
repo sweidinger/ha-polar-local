@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.const import EntityCategory, UnitOfTime
+from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .entity import PolarDeviceEntity, PolarEntity
+from . import protocol as p
+from .entity import PolarCoolingEntity, PolarDeviceEntity, PolarEntity
 
 # key: (attribute, min, max, unit)
 SETTINGS = {
@@ -22,6 +23,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     hub = entry.runtime_data
     entities: list = [SettingNumber(hub, key, entry.title, *cfg) for key, cfg in SETTINGS.items()]
     entities.append(MaxOpenNumber(hub, "max_open", entry.title))
+    entities.append(CoolTargetNumber(hub, "cool_target", entry.title))
     async_add_entities(entities)
 
 
@@ -61,3 +63,21 @@ class MaxOpenNumber(PolarEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         await self.hub.async_set_max_open(int(value))
+
+
+class CoolTargetNumber(PolarCoolingEntity, NumberEntity):
+    """Cooling switch-on temperature; off 1.0 C below (patched firmware >= 3.0.20)."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = p.COOL_TARGET_MIN
+    _attr_native_max_value = p.COOL_TARGET_MAX
+    _attr_native_step = 0.5
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+
+    @property
+    def native_value(self) -> float | None:
+        return self.s.get("cool_target")
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.hub.async_set_cool_target(value)
