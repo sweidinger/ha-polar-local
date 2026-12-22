@@ -63,7 +63,7 @@ The device replies on `service/post` (or `config/post`) with the same `msgId` an
 
 | cmd | topic | content | 3.0.14 | 3.0.18 |
 |---|---|---|---|---|
-| `HEARTBEAT` | heart | `rssi`, `wifiType`, `count`, `temperature` (°C, compartment NTC); patched firmware adds `cooling`, `coolState`, `coolSwitch`, `coolTarget` | ✅ | ✅ |
+| `HEARTBEAT` | heart | `rssi`, `wifiType` (always 1), `count` (heartbeats since boot), `temperature` (°C, compartment NTC); patched firmware adds `cooling`, `coolState`, `coolSwitch`, `coolTarget` | ✅ | ✅ |
 | `BINDING` | system | `msgId`, `publicKey` – repeated every ~3 min until answered with `{"cmd":"BINDING","msgId":<same>,"code":0}` | – | ✅ |
 | `NTP` | ntp | `ts` (device clock), `msgId` | ✅ | ✅ |
 | `DEVICE_START_EVENT` | event | `pid`, `mac`, `hardwareVersion`, `softwareVersion` | ✅ | ✅ |
@@ -72,7 +72,7 @@ The device replies on `service/post` (or `config/post`) with the same `msgId` an
 | `WET_GRAIN_OUTPUT_EVENT` | event | `planId`, `plate`, `execStep`, `finished`, `execTime` | ✅ | ✅ |
 | `WET_GRAIN_MULTI_EVENT` | event | `eventCode` (+ `planId`, `plate`), see [Event codes](#event-codes) | ✅ | ✅ |
 | `PET_DETECT_EVENT` | event | `type`: `NEAR` / `LEAVE` (IR sensor at the bowl, ~5 s resolution) | ✅ | ✅ |
-| `DIAG_LOG_REPORT_EVENT` | event | `log`: Wi-Fi/MQTT diagnostics (`TYPE`, `STG`, `ERR`, …) | ✅ | ✅ |
+| `DIAG_LOG_REPORT_EVENT` | event | `log`: Wi-Fi/DHCP/MQTT diagnostics (`TYPE`, `STG`, `ERR`, …) recorded in NVS while the connection failed, sent after reconnecting (first and last record). Offline for more than 2 min, the device also opens BLE for diagnostics | ✅ | ✅ |
 | `OTA_UPGRADE` | ota | receipt `code: 0` | – | ✅ |
 | `OTA_PROGRESS` | ota | `progress` 0–100 (about 2.5 min for 1.5 MB) | ✅* | ✅ |
 | `OTA_INFORM` | ota | `state: 1` = image written, rebooting; `state: 2` + `errorMsg` = failed | ✅* | ✅ |
@@ -115,11 +115,11 @@ to each (✅ = also observed on the wire). Several codes can belong to one situa
 | 1017 | plate motor failure (current too low) |
 | 1018 | cooling abnormal: temperature did not drop in any cooling period (fault) – cleared by 1031 |
 | 1020 | plate motor fault acknowledged |
-| 1021 | cooling module event |
-| 1022 ✅ | feeding cycle / door obstacle cleared |
+| 1021 | cooling fault acknowledged manually (`DEVICE_RESUME` with `SNOWFLAKE_ERROR_EVENT`) – clears the cooling fault |
+| 1022 ✅ | lid fault cleared – always sent together with 1011 (lid closed, or lid obstacle fault acknowledged) |
 | 1023 | power back after more than 8 h |
 | 1024 | power back after less than 8 h |
-| 1025 | switched to battery power |
+| 1025 | switched to battery power; the device starts its 8 h power-off timer |
 | 1026 | lid motor stuck (fault) |
 | 1027 | `DOOR_STUCK_CLOSE_DOOR_WITH_PLAN_FEED` |
 | 1028 | IR sensor triggered continuously |
@@ -174,8 +174,8 @@ wrap midnight), any other value = never. Start and end are only stored when both
 `*Times` is the window length in minutes and is not used by the device logic. Because the
 window is stored in UTC it moves by one hour (local time) at a DST change.
 
-`irSensorIdenTimeout` (sent by the cloud after every start) does not exist in 3.0.18 – the
-device ignores it. `powerMode` is stored and reported back but not used by any logic.
+`irSensorIdenTimeout` (sent by the cloud after every start) does not exist in 3.0.14 or 3.0.18 –
+the device ignores it. `powerMode` is stored and reported back but not used by any logic.
 
 | key | values / unit | 3.0.14 | 3.0.18 | note |
 |---|---|---|---|---|
@@ -183,15 +183,21 @@ device ignores it. `powerMode` is stored and reported back but not used by any l
 | `soundSwitch` (+`soundAgingType`) | bool | ✅ | ✅ | |
 | `volume` | 0–100 | ✅ | ✅ | |
 | `closeDoorTime` | s | ✅ | ✅ | lid closes this long after the pet left (verified: 30 → 32 s) |
-| `irSensorIdenTimeout` | s | ✅ | ✅ | sent by the cloud after every start (2) |
+| `irSensorIdenTimeout` | s | ❌ | ❌ | sent by the cloud after every start (2); neither 3.0.14 nor 3.0.18 knows the key |
 | `ringerMode` | `SMART` | ✅ | ✅ | smart ringer stops when a pet is detected |
 | `ringerInterval`, `ringerDuration` | min | ✅ | ✅ | |
-| `temperatureCheckSwitch` | bool | ✅ | ✅ | |
-| `doorCheckSignalTime`, `doorNotcheckSignalTime` | s | ✅ | ✅ | |
+| `temperatureCheckSwitch` | bool | ✅ | ✅ | default 1. Only decides whether probe and cooling faults turn the status LED red; with 0 only lid/plate/homing faults do. No effect on cooling itself |
+| `doorCheckSignalTime`, `doorNotcheckSignalTime` | s | ✅ | ✅ | defaults 4 / 2 (0 = default). While the lid closes, the IR sensor is watched for the first `doorCheckSignalTime` seconds (obstacle → lid reopens); then the lid runs `doorNotcheckSignalTime` seconds without IR check. The sum is the time limit for the movement |
 | `doorStuckCurrent`, `plateStuckCurrent` | mA | ✅ | ✅ | **anti-pinch thresholds – change only if you know why** |
 | `coolSwitch` (+`coolAgingType`, `coolStartTimeUtc`, `coolEndTimeUtc`, `coolTimes`) | bool | ❌ | ❌ | meant like the LED/sound window (`coolTimes` = window length in minutes) but stored and never read on stock firmware ([cooling-analysis.md](cooling-analysis.md)); the patched firmware uses `coolSwitch`+`coolAgingType` to switch cooling; set point see `coolTarget` |
 | `coolTarget` | °C (0.5 steps, 2–20; 0 = original 13/12 °C) | – | – | patched firmware ≥ 3.0.21 only; stored in the `coolTimes` slot (0.1 °C) |
-| `enableLight`, `enableSound`, `powerType`, `powerMode`, `electricQuantity`, `wifiSsid` | read-only | ✅ | ✅ | `electricQuantity` = AA battery level (meaningless without batteries) |
+| `enableSound` | read-only | ✅ | ✅ | copy of `soundSwitch`, updated with it |
+| `enableLight` | read-only | ✅ | ✅ | set to 1 when the settings are first created, never changed afterwards |
+| `autoThreshold` | read-only | ✅ | ✅ | reported only, no key to set it, read by no logic |
+| `foodGratingSwitch` | read-only | ✅ | ✅ | always `true`, sent together with `platePosition` after a plate move |
+| `powerType`, `electricQuantity` | read-only | ✅ | ✅ | `powerType` 1 = mains, 2 = battery; `electricQuantity` = AA battery level (meaningless without batteries) |
+| `powerMode` | number | ✅ | ✅ | accepted by `ATTR_SET_SERVICE` and stored (byte), read by no logic. The full attribute report returns the stored value, the power report (at start and on every mains/battery change) always sends 0 |
+| `wifiSsid` | read-only | ✅ | ✅ | |
 
 ## Behaviour worth knowing
 
