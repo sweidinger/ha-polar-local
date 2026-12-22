@@ -182,8 +182,7 @@ async def test_cooling_entities_patched_firmware(hass, mqtt_mock):
 
     await hass.services.async_call("number", "set_value", {"entity_id": tgt, "value": 10.6}, blocking=True)
     cmd = _sent(mqtt_mock, "service")[-1]
-    assert cmd["coolTimes"] == 105
-    assert cmd["coolStartTimeUtc"] == "00:00" and cmd["coolEndTimeUtc"] == "00:00"
+    assert cmd["coolTarget"] == 10.5 and "coolTimes" not in cmd
     async_fire_mqtt_message(hass, f"{BASE}/config/post", json.dumps(
         {"cmd": "ATTR_SET_SERVICE", "msgId": cmd["msgId"], "code": 0}))
     await hass.async_block_till_done()
