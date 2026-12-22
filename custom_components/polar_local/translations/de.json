@@ -29,7 +29,7 @@
         "name": "Kühlung"
       },
       "temperature_check_switch": {
-        "name": "Temperaturprüfung"
+        "name": "Temperaturfehler an LED anzeigen"
       }
     },
     "binary_sensor": {
@@ -155,10 +155,10 @@
         "name": "Kühl-Solltemperatur"
       },
       "door_check_time_set": {
-        "name": "Tür-Prüfzeit"
+        "name": "Klappe: IR-Prüfzeit beim Schließen"
       },
       "door_nocheck_time_set": {
-        "name": "Tür-Prüfzeit ohne Signal"
+        "name": "Klappe: Laufzeit ohne IR-Prüfung"
       },
       "door_stuck_current_set": {
         "name": "Klemmschutz Klappe (mA)"

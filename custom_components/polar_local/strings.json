@@ -29,7 +29,7 @@
         "name": "Cooling"
       },
       "temperature_check_switch": {
-        "name": "Temperature check"
+        "name": "Show temperature faults on LED"
       }
     },
     "binary_sensor": {
@@ -155,10 +155,10 @@
         "name": "Cooling set point"
       },
       "door_check_time_set": {
-        "name": "Lid check time"
+        "name": "Lid: IR check time while closing"
       },
       "door_nocheck_time_set": {
-        "name": "Lid check time without signal"
+        "name": "Lid: run time without IR check"
       },
       "door_stuck_current_set": {
         "name": "Anti-pinch lid (mA)"

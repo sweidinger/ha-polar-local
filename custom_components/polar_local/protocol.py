@@ -185,7 +185,7 @@ RESUME_EVENTS = {
 # WET_GRAIN_MULTI_EVENT codes: fault -> codes that raise it / codes that clear it.
 # Taken from the firmware's call sites (3.0.18) and their log texts.
 FAULTS = {
-    "cooling": ({1018}, {1031}),
+    "cooling": ({1018}, {1031, 1021}),
     "probe": ({1015}, {1030}),
     "door_motor": ({1026, 1013}, {1011, 1022}),
     "plate_motor": ({1004, 1017}, {1020}),
@@ -206,9 +206,9 @@ EVENT_CODES = {
     1009: "Katze weg, verschobener Plan beendet", 1011: "Klappe geschlossen",
     1013: "Klappenmotor-Fehler (zu wenig Strom)", 1014: "Klappen-Lichtschranke gestört",
     1015: "Temperaturfühler gestört", 1017: "Tellermotor-Fehler (zu wenig Strom)",
-    1018: "Kühlung gestört", 1020: "Tellermotor wieder frei", 1021: "Kühl-Ereignis",
-    1022: "Klappe frei", 1023: "Strom wieder da (Ausfall über 8 h)",
-    1024: "Strom wieder da (Ausfall unter 8 h)", 1025: "Akkubetrieb",
+    1018: "Kühlung gestört", 1020: "Tellermotor wieder frei", 1021: "Kühlstörung quittiert",
+    1022: "Klappenstörung aufgehoben", 1023: "Strom wieder da (Ausfall über 8 h)",
+    1024: "Strom wieder da (Ausfall unter 8 h)", 1025: "Akkubetrieb (8-h-Timer läuft)",
     1026: "Klappenmotor blockiert", 1027: "Klappe klemmt beim Plan",
     1028: "IR-Sensor dauerhaft ausgelöst", 1029: "IR-Störung behoben (Katze weg)",
     1030: "Temperaturfühler wieder in Ordnung", 1031: "Kühlung wieder in Ordnung",
