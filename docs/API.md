@@ -189,7 +189,8 @@ device ignores it. `powerMode` is stored and reported back but not used by any l
 | `temperatureCheckSwitch` | bool | ✅ | ✅ | |
 | `doorCheckSignalTime`, `doorNotcheckSignalTime` | s | ✅ | ✅ | |
 | `doorStuckCurrent`, `plateStuckCurrent` | mA | ✅ | ✅ | **anti-pinch thresholds – change only if you know why** |
-| `coolSwitch` (+`coolAgingType`, `coolStartTimeUtc`, `coolEndTimeUtc`, `coolTimes`) | bool | ❌ | ❌ | meant like the LED/sound window (`coolTimes` = window length in minutes) but stored and never read on stock firmware ([cooling-analysis.md](cooling-analysis.md)); the patched firmware uses `coolSwitch`+`coolAgingType` to switch cooling and repurposes `coolTimes` (0.1 °C, sent together with both time fields) as set point |
+| `coolSwitch` (+`coolAgingType`, `coolStartTimeUtc`, `coolEndTimeUtc`, `coolTimes`) | bool | ❌ | ❌ | meant like the LED/sound window (`coolTimes` = window length in minutes) but stored and never read on stock firmware ([cooling-analysis.md](cooling-analysis.md)); the patched firmware uses `coolSwitch`+`coolAgingType` to switch cooling; set point see `coolTarget` |
+| `coolTarget` | °C (0.5 steps, 2–20; 0 = original 13/12 °C) | – | – | patched firmware ≥ 3.0.21 only; stored in the `coolTimes` slot (0.1 °C) |
 | `enableLight`, `enableSound`, `powerType`, `powerMode`, `electricQuantity`, `wifiSsid` | read-only | ✅ | ✅ | `electricQuantity` = AA battery level (meaningless without batteries) |
 
 ## Behaviour worth knowing

@@ -165,14 +165,12 @@ def snap_cool_target(celsius: float) -> float:
 
 
 def cool_target_fields(celsius: float) -> dict[str, Any]:
-    """ATTR_SET fields for the set point of the patched firmware (>= 3.0.20).
+    """ATTR_SET fields for the set point of the patched firmware (>= 3.0.21).
 
-    The firmware keeps the set point in the otherwise unused ``coolTimes``
-    (tenths of a degree). It only stores ``coolTimes`` together with both
-    time fields, so they are sent as well.
+    ``coolTarget`` in degrees Celsius (0.5 steps, 2..20). The firmware stores it in the
+    otherwise unused ``coolTimes`` slot, where the thermostat and the heartbeat read it.
     """
-    return {"coolStartTimeUtc": "00:00", "coolEndTimeUtc": "00:00",
-            "coolTimes": int(round(snap_cool_target(celsius) * 10))}
+    return {"coolTarget": snap_cool_target(celsius)}
 
 
 # DEVICE_RESUME_SERVICE "event" values (firmware 3.0.18, UI handler 0x4200FDDC).

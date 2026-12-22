@@ -51,15 +51,18 @@ The internal events `0x4401001E/1F` are compared but never raised.
 
 ## Patched firmware (not distributed)
 
-A small patch on top of 3.0.18 (`3.0.20` on the author's device) makes cooling controllable;
+A small patch on top of 3.0.18 (`3.0.21` on the author's device) makes cooling controllable;
 the image is not published because it contains PETLIBRO's model-wide credential strings.
 What it changes:
 
 * In the tick, the binding check is wrapped: when `coolSwitch == 0` **and**
   `coolAgingType != 0`, running cooling is stopped and the tick ends (as if unbound).
   Unset values (0/0, the factory state) keep the original behaviour.
-* The two thermostat thresholds come from `coolTimes` (tenths of °C, 20–200, rounded to
-  0.5 °C): on above the set point, off 1.0 °C below. Unset/invalid → 13.0/12.0 °C.
+* The two thermostat thresholds come from the set point: on above it, off 1.0 °C below.
+  Unset/invalid → 13.0/12.0 °C. Since 3.0.21 it is written with its own `ATTR_SET_SERVICE` key
+  `coolTarget` (°C, 0.5 steps, 2–20, `0` = original); a hook just before `dev.attr_info` is
+  written back stores it in the unused `coolTimes` slot (tenths of °C). 3.0.20 used `coolTimes`
+  directly (sent together with both `cool*TimeUtc` fields).
 * `HEARTBEAT` carries `cooling` (bool, state = 2), `coolState` (0–4), `coolSwitch`
   (effective, bool) and `coolTarget` (°C).
 
