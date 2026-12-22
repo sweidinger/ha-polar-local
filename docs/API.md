@@ -213,6 +213,80 @@ the device ignores it. `powerMode` is stored and reported back but not used by a
 * **`coolSwitch` is inert on stock firmware** – stored, never read; see
   [cooling-analysis.md](cooling-analysis.md), which also describes the patched firmware.
 
+## Bluetooth provisioning
+
+The app provisions the Polar over a plain GATT service – no pairing, no encryption. Two
+requests (Wi-Fi, then broker + user id) each get an 8-byte answer. The MQTT login is **not**
+part of provisioning: the device keeps using its existing login, so the broker still needs the
+captured credentials. Format verified by running the firmware's own decoder and parsers in an
+emulator (11/11 test frames).
+
+| item | value |
+|---|---|
+| device name | `PLAF109` |
+| advertising | flags 0x05, 16-bit service UUID `0xFFEE`, service data `0xFFEE` + 1 status byte (0 while provisioning), manufacturer data = MAC (6 bytes) |
+| service | `0xFFEE` (primary) |
+| characteristic `0xFFE1` | write – requests to the device, up to 200 bytes (long writes are reassembled) |
+| characteristic `0xFFE2` | read (4 random bytes) + notify – answers from the device |
+
+**Frame** (both directions):
+
+| byte | content |
+|---|---|
+| 0–1 | magic `0x44 0x4C` ("DL") |
+| 2 | type: 1 = Wi-Fi, 2 = broker, 3 = both (AP mode only) |
+| 3 | checksum flag: 0 = none, 1 = CRC follows |
+| 4 | sequence number (echoed in the answer) |
+| 5 | payload length N |
+| 6 … 5+N | payload |
+| then | if flag 1: CRC-16/MODBUS over sequence, length and payload, low byte first |
+| last | `0xFF` |
+
+Payload = strings, each preceded by a length byte:
+
+* **type 1 (Wi-Fi):** SSID (≤ 32 bytes), password (≤ 64)
+* **type 2 (broker):** `host:port` (≤ 32; port defaults to 1883), user id (≤ 64; parsed as a
+  number and sent as `memberId` in `BINDING`)
+* **type 3 (AP mode):** SSID, password, `host:port`, user id
+
+Sequence:
+
+1. Connect to `PLAF109`, enable notifications on `0xFFE2`.
+2. Write a type 1 frame to `0xFFE1`. The Polar joins the Wi-Fi and answers with type 1:
+   `0` = connected, an error code (table below) or `0xFF` = timeout after all retries.
+3. Write a type 2 frame (only accepted once Wi-Fi is up). The Polar connects to `tcp://host:port`
+   (client id = serial number, keepalive 60 s) and answers with type 2: `1` = connected,
+   `0xFF` = failed.
+4. It subscribes to `dl/PLAF109/<SN>/device/+/sub` and the broadcast topic, leaves provisioning
+   mode and sends `BINDING` with `memberId` = user id (answered by this integration).
+
+Answer frame: `44 4C <type> 00 <seq> 01 <status> FF`. Pointing a Polar straight at Home
+Assistant this way needs no DNS override.
+
+| Wi-Fi error code | ESP-IDF disconnect reasons |
+|---|---|
+| 2 | 10, 11 |
+| 4 | 2, 3 |
+| 5 | 4 |
+| 6 | 13–17, 204 (handshake timeout – usually a wrong password) |
+| 7 | 7, 8, 203 |
+| 8 | 6, 9, 23, 24 |
+| 9 | 201 (network not found) |
+| 10 | 18–22, 49 (unsupported security) |
+| 12 | 202 (authentication failed) |
+| 15 | 205 (connection failed) |
+| 17 | 5 (too many stations) |
+| 18 | 12, 207 |
+| 19 | 200, 206 |
+| 22 | anything else |
+
+With several collected disconnect reasons the Polar sends the one with the highest priority.
+
+**AP mode fallback:** without a valid setup (nothing in NVS, or Wi-Fi failure without backup)
+the Polar opens the access point `PL-AF109-XXXX` (last two MAC bytes) and listens on UDP port
+17484 for a type 3 frame with all four fields. The CRC on this path uses a table that differs
+from the standard one in 63 entries – send checksum flag 0 to skip it.
+
 ## Firmware update
 
 The cloud sends `OTA_UPGRADE` on `.../device/ota/sub`. The device downloads the image itself
