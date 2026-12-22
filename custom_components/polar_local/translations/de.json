@@ -27,6 +27,9 @@
       },
       "cooling_enabled": {
         "name": "Kühlung"
+      },
+      "temperature_check_switch": {
+        "name": "Temperaturprüfung"
       }
     },
     "binary_sensor": {
@@ -36,14 +39,32 @@
       "pet_near": {
         "name": "Katze am Napf"
       },
-      "temperature_check": {
-        "name": "Temperaturprüfung"
-      },
       "online": {
         "name": "Verbunden"
       },
       "cooling": {
         "name": "Kühlung aktiv"
+      },
+      "fault_cooling": {
+        "name": "Störung Kühlung"
+      },
+      "fault_probe": {
+        "name": "Störung Temperaturfühler"
+      },
+      "fault_door_motor": {
+        "name": "Störung Klappenmotor"
+      },
+      "fault_plate_motor": {
+        "name": "Störung Tellermotor"
+      },
+      "fault_power_off": {
+        "name": "Stromausfall über 8 h"
+      },
+      "fault_battery": {
+        "name": "Akkubetrieb"
+      },
+      "fault_ir_sensor": {
+        "name": "Störung IR-Sensor"
       }
     },
     "select": {
@@ -54,6 +75,27 @@
           "plate_2": "Teller 2",
           "plate_3": "Teller 3"
         }
+      },
+      "ringer_mode_select": {
+        "name": "Klingel-Modus",
+        "state": {
+          "normal": "Normal",
+          "smart": "Smart (stoppt bei Katze)"
+        }
+      },
+      "light_mode": {
+        "name": "LED-Zeitplan",
+        "state": {
+          "always": "Immer",
+          "schedule": "Zeitfenster"
+        }
+      },
+      "sound_mode": {
+        "name": "Ton-Zeitplan",
+        "state": {
+          "always": "Immer",
+          "schedule": "Zeitfenster"
+        }
       }
     },
     "button": {
@@ -62,6 +104,30 @@
       },
       "refresh": {
         "name": "Status abfragen"
+      },
+      "reboot": {
+        "name": "Neustart"
+      },
+      "wifi_reconnect": {
+        "name": "WLAN neu verbinden"
+      },
+      "factory_reset": {
+        "name": "Werkseinstellungen (Einstellungen, Pläne)"
+      },
+      "resume_anti_pinch": {
+        "name": "Klemmschutz quittieren"
+      },
+      "resume_power_off": {
+        "name": "Stromausfall quittieren"
+      },
+      "resume_door_motor": {
+        "name": "Klappenmotor quittieren"
+      },
+      "resume_plate_motor": {
+        "name": "Tellermotor quittieren"
+      },
+      "resume_cooling": {
+        "name": "Kühlstörung quittieren"
       }
     },
     "light": {
@@ -82,14 +148,23 @@
       "ringer_duration": {
         "name": "Klingel-Dauer"
       },
-      "ir_timeout": {
-        "name": "IR-Erkennungszeit"
-      },
       "max_open": {
         "name": "Max. Öffnungsdauer"
       },
       "cool_target": {
         "name": "Kühl-Solltemperatur"
+      },
+      "door_check_time_set": {
+        "name": "Tür-Prüfzeit"
+      },
+      "door_nocheck_time_set": {
+        "name": "Tür-Prüfzeit ohne Signal"
+      },
+      "door_stuck_current_set": {
+        "name": "Klemmschutz Klappe (mA)"
+      },
+      "plate_stuck_current_set": {
+        "name": "Klemmschutz Teller (mA)"
       }
     },
     "sensor": {
@@ -107,21 +182,6 @@
       },
       "firmware": {
         "name": "Firmware"
-      },
-      "ringer_mode": {
-        "name": "Klingel-Modus"
-      },
-      "door_stuck_current": {
-        "name": "Klemmschutz Klappe"
-      },
-      "plate_stuck_current": {
-        "name": "Klemmschutz Teller"
-      },
-      "door_check_time": {
-        "name": "Tür-Prüfzeit"
-      },
-      "door_nocheck_time": {
-        "name": "Tür-Prüfzeit ohne Signal"
       },
       "ota_progress": {
         "name": "Update-Fortschritt"
@@ -141,6 +201,47 @@
           "stopped": "Gestoppt",
           "error": "Fehler"
         }
+      },
+      "last_event": {
+        "name": "Letztes Ereignis"
+      },
+      "wifi_ssid": {
+        "name": "WLAN-Netz"
+      },
+      "power_type": {
+        "name": "Stromquelle (Rohwert)"
+      },
+      "auto_threshold": {
+        "name": "Auto-Schwelle (Rohwert)"
+      },
+      "food_grating": {
+        "name": "Futter-Lichtschranke (Rohwert)"
+      },
+      "zero_state": {
+        "name": "Teller-Referenzfahrt"
+      },
+      "faults": {
+        "name": "Aktive Störungen"
+      },
+      "diag_log": {
+        "name": "Diagnose-Log"
+      },
+      "battery_level": {
+        "name": "Batterie"
+      }
+    },
+    "time": {
+      "light_start": {
+        "name": "LED von"
+      },
+      "light_end": {
+        "name": "LED bis"
+      },
+      "sound_start": {
+        "name": "Ton von"
+      },
+      "sound_end": {
+        "name": "Ton bis"
       }
     }
   },
@@ -155,7 +256,11 @@
         },
         "plans": {
           "name": "Pläne",
-          "description": "Liste aus {plate: 1-3, time: 'HH:MM', date: optional 'JJJJ-MM-TT', duration: Minuten, need_thaw: optional true/false}. Ohne Datum gilt der nächste Termin."
+          "description": "Liste von {plate: 1-3, time: 'HH:MM', date: optional 'YYYY-MM-DD', duration: Minuten, need_thaw, enable_audio, audio_times (alle optional)}. Ohne Datum wird der nächste Termin genommen."
+        },
+        "opt_code": {
+          "name": "Optionscode",
+          "description": "Optionaler optCode, z. B. PLATE_POSTPONE."
         }
       }
     },
@@ -213,6 +318,67 @@
           "name": "Payload",
           "description": "JSON-Objekt mit mindestens 'cmd'."
         }
+      }
+    },
+    "resume_fault": {
+      "name": "Störung quittieren",
+      "description": "Schickt DEVICE_RESUME_SERVICE für eine Störungsart.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Anzusprechender Polar."
+        },
+        "fault": {
+          "name": "Störung",
+          "description": "Zu quittierende Störungsart."
+        }
+      }
+    },
+    "change_wifi": {
+      "name": "WLAN wechseln",
+      "description": "Verbindet den Polar mit einem anderen WLAN. Bei falschem Passwort ist er erst nach Neueinrichtung per App wieder erreichbar.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Anzusprechender Polar."
+        },
+        "ssid": {
+          "name": "SSID",
+          "description": "Netzwerkname."
+        },
+        "password": {
+          "name": "Passwort",
+          "description": "WLAN-Passwort."
+        }
+      }
+    },
+    "firmware_update": {
+      "name": "Firmware-Update",
+      "description": "Schickt OTA_UPGRADE. Die App-Version des Images muss sich von der laufenden unterscheiden. Keine Signaturprüfung, kein Rollback.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Anzusprechender Polar."
+        },
+        "url": {
+          "name": "URL",
+          "description": "HTTP(S)-Adresse des Images."
+        },
+        "version": {
+          "name": "Version",
+          "description": "Zielversion."
+        }
+      }
+    }
+  },
+  "selector": {
+    "fault": {
+      "options": {
+        "anti_pinch": "Klemmschutz",
+        "power_off": "Stromausfall über 8 h",
+        "door_motor": "Klappenmotor",
+        "plate_motor": "Tellermotor",
+        "cooling": "Kühlung"
       }
     }
   }

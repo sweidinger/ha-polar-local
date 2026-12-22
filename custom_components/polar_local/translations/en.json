@@ -27,6 +27,9 @@
       },
       "cooling_enabled": {
         "name": "Cooling"
+      },
+      "temperature_check_switch": {
+        "name": "Temperature check"
       }
     },
     "binary_sensor": {
@@ -36,14 +39,32 @@
       "pet_near": {
         "name": "Pet at bowl"
       },
-      "temperature_check": {
-        "name": "Temperature check"
-      },
       "online": {
         "name": "Connected"
       },
       "cooling": {
         "name": "Cooling running"
+      },
+      "fault_cooling": {
+        "name": "Cooling fault"
+      },
+      "fault_probe": {
+        "name": "Temperature probe fault"
+      },
+      "fault_door_motor": {
+        "name": "Lid motor fault"
+      },
+      "fault_plate_motor": {
+        "name": "Plate motor fault"
+      },
+      "fault_power_off": {
+        "name": "Power loss over 8 h"
+      },
+      "fault_battery": {
+        "name": "Battery operation"
+      },
+      "fault_ir_sensor": {
+        "name": "IR sensor fault"
       }
     },
     "select": {
@@ -54,6 +75,27 @@
           "plate_2": "Plate 2",
           "plate_3": "Plate 3"
         }
+      },
+      "ringer_mode_select": {
+        "name": "Ringer mode",
+        "state": {
+          "normal": "Normal",
+          "smart": "Smart (stops when pet arrives)"
+        }
+      },
+      "light_mode": {
+        "name": "LED schedule",
+        "state": {
+          "always": "Always",
+          "schedule": "Time window"
+        }
+      },
+      "sound_mode": {
+        "name": "Sound schedule",
+        "state": {
+          "always": "Always",
+          "schedule": "Time window"
+        }
       }
     },
     "button": {
@@ -62,6 +104,30 @@
       },
       "refresh": {
         "name": "Query status"
+      },
+      "reboot": {
+        "name": "Restart"
+      },
+      "wifi_reconnect": {
+        "name": "Reconnect Wi-Fi"
+      },
+      "factory_reset": {
+        "name": "Factory reset (settings, plans)"
+      },
+      "resume_anti_pinch": {
+        "name": "Acknowledge anti-pinch"
+      },
+      "resume_power_off": {
+        "name": "Acknowledge power loss"
+      },
+      "resume_door_motor": {
+        "name": "Acknowledge lid motor"
+      },
+      "resume_plate_motor": {
+        "name": "Acknowledge plate motor"
+      },
+      "resume_cooling": {
+        "name": "Acknowledge cooling fault"
       }
     },
     "light": {
@@ -82,14 +148,23 @@
       "ringer_duration": {
         "name": "Ringer duration"
       },
-      "ir_timeout": {
-        "name": "IR detection time"
-      },
       "max_open": {
         "name": "Max. open duration"
       },
       "cool_target": {
         "name": "Cooling set point"
+      },
+      "door_check_time_set": {
+        "name": "Lid check time"
+      },
+      "door_nocheck_time_set": {
+        "name": "Lid check time without signal"
+      },
+      "door_stuck_current_set": {
+        "name": "Anti-pinch lid (mA)"
+      },
+      "plate_stuck_current_set": {
+        "name": "Anti-pinch plate (mA)"
       }
     },
     "sensor": {
@@ -107,21 +182,6 @@
       },
       "firmware": {
         "name": "Firmware"
-      },
-      "ringer_mode": {
-        "name": "Ringer mode"
-      },
-      "door_stuck_current": {
-        "name": "Lid anti-pinch current"
-      },
-      "plate_stuck_current": {
-        "name": "Plate anti-pinch current"
-      },
-      "door_check_time": {
-        "name": "Door check time"
-      },
-      "door_nocheck_time": {
-        "name": "Door check time without signal"
       },
       "ota_progress": {
         "name": "Update progress"
@@ -141,6 +201,47 @@
           "stopped": "Stopped",
           "error": "Error"
         }
+      },
+      "last_event": {
+        "name": "Last event"
+      },
+      "wifi_ssid": {
+        "name": "Wi-Fi network"
+      },
+      "power_type": {
+        "name": "Power source (raw)"
+      },
+      "auto_threshold": {
+        "name": "Auto threshold (raw)"
+      },
+      "food_grating": {
+        "name": "Food grating (raw)"
+      },
+      "zero_state": {
+        "name": "Plate homing"
+      },
+      "faults": {
+        "name": "Active faults"
+      },
+      "diag_log": {
+        "name": "Diagnostic log"
+      },
+      "battery_level": {
+        "name": "Battery"
+      }
+    },
+    "time": {
+      "light_start": {
+        "name": "LED from"
+      },
+      "light_end": {
+        "name": "LED until"
+      },
+      "sound_start": {
+        "name": "Sound from"
+      },
+      "sound_end": {
+        "name": "Sound until"
       }
     }
   },
@@ -155,7 +256,11 @@
         },
         "plans": {
           "name": "Plans",
-          "description": "List of {plate: 1-3, time: 'HH:MM', date: optional 'YYYY-MM-DD', duration: minutes, need_thaw: optional bool}. Without date the next occurrence is used."
+          "description": "List of {plate: 1-3, time: 'HH:MM', date: optional 'YYYY-MM-DD', duration: minutes, need_thaw, enable_audio, audio_times (all optional)}. Without date the next occurrence is used."
+        },
+        "opt_code": {
+          "name": "Option code",
+          "description": "Optional optCode, e.g. PLATE_POSTPONE."
         }
       }
     },
@@ -213,6 +318,67 @@
           "name": "Payload",
           "description": "JSON object with at least 'cmd'."
         }
+      }
+    },
+    "resume_fault": {
+      "name": "Acknowledge fault",
+      "description": "Sends DEVICE_RESUME_SERVICE for one fault type.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Polar to address."
+        },
+        "fault": {
+          "name": "Fault",
+          "description": "Fault type to acknowledge."
+        }
+      }
+    },
+    "change_wifi": {
+      "name": "Change Wi-Fi",
+      "description": "Moves the Polar to another Wi-Fi network. A wrong password makes it unreachable until it is set up again with the app.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Polar to address."
+        },
+        "ssid": {
+          "name": "SSID",
+          "description": "Network name."
+        },
+        "password": {
+          "name": "Password",
+          "description": "Wi-Fi password."
+        }
+      }
+    },
+    "firmware_update": {
+      "name": "Firmware update",
+      "description": "Sends OTA_UPGRADE. The image's app version must differ from the running one. No signature check, no rollback.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Polar to address."
+        },
+        "url": {
+          "name": "URL",
+          "description": "HTTP(S) URL of the image."
+        },
+        "version": {
+          "name": "Version",
+          "description": "Target version string."
+        }
+      }
+    }
+  },
+  "selector": {
+    "fault": {
+      "options": {
+        "anti_pinch": "Anti-pinch",
+        "power_off": "Power loss over 8 h",
+        "door_motor": "Lid motor",
+        "plate_motor": "Plate motor",
+        "cooling": "Cooling"
       }
     }
   }

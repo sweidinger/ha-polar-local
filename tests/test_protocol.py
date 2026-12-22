@@ -59,3 +59,23 @@ def test_cool_target_fields():
     for bad in (1.5, 20.5, -3):
         with pytest.raises(ValueError):
             p.cool_target_fields(bad)
+
+
+def test_time_helpers():
+    from datetime import time as dtime
+    winter = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+    summer = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+    assert p.local_to_utc_hhmm(dtime(7, 30), BERLIN, winter) == "06:30"
+    assert p.local_to_utc_hhmm(dtime(7, 30), BERLIN, summer) == "05:30"
+    assert p.utc_hhmm_to_local("06:30", BERLIN, winter) == dtime(7, 30)
+    assert p.utc_hhmm_to_local(None, BERLIN) is None
+    assert p.window_minutes("22:00", "06:00") == 480
+    assert p.window_minutes("06:00", "20:00") == 840
+
+
+def test_fault_tables_consistent():
+    for fault, (raise_codes, clear_codes) in p.FAULTS.items():
+        assert not raise_codes & clear_codes
+        for code in raise_codes | clear_codes:
+            assert code in p.EVENT_CODES
+    assert set(p.RESUME_CLEARS) == set(p.RESUME_EVENTS)
