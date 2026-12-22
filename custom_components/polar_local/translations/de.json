@@ -406,6 +406,10 @@
           "name": "MAC abgleichen",
           "description": "Nur den Polar annehmen, dessen gesendete MAC zu diesem Gerät passt."
         },
+        "restore_settings": {
+          "name": "Einstellungen wiederherstellen",
+          "description": "UNBIND setzt die Geräteeinstellungen auf Werkswerte zurück. Vorher sichern und nach dem Neustart samt Kühl-Sollwert und Plänen zurückschreiben."
+        },
         "timeout": {
           "name": "Suchzeit",
           "description": "Wie lange auf die Bluetooth-Werbung des Polar gewartet wird."

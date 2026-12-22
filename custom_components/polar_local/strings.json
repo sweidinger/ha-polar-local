@@ -406,6 +406,10 @@
           "name": "Match MAC",
           "description": "Only accept the Polar whose advertised MAC matches this device."
         },
+        "restore_settings": {
+          "name": "Restore settings",
+          "description": "UNBIND resets the device settings to firmware defaults. Save them before and write them back (with cooling set point and plans) after the restart."
+        },
         "timeout": {
           "name": "Search time",
           "description": "How long to wait for the Polar's Bluetooth advertisement."
