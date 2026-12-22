@@ -256,3 +256,118 @@ def window_minutes(start: str, end: str) -> int:
 def wifi_change_fields(ssid: str, psk: str) -> dict[str, Any]:
     """Fields of WIFI_CHANGE_SERVICE (the firmware calls the key ``password``)."""
     return {"wifiSsid": ssid, "password": psk}
+
+
+# ------------------------------------------------------- Bluetooth provisioning
+# GATT service 0xFFEE: requests are written to 0xFFE1, answers come as notifications
+# on 0xFFE2. Frames: "DL", type, checksum flag, sequence, length, payload,
+# [CRC-16/MODBUS over sequence+length+payload, low byte first], 0xFF.
+# Verified against the firmware's own decoder (3.0.18) in an emulator.
+BLE_NAME = "PLAF109"
+_UUID16 = "0000{:04x}-0000-1000-8000-00805f9b34fb"
+BLE_SERVICE_UUID = _UUID16.format(0xFFEE)
+BLE_CHAR_WRITE = _UUID16.format(0xFFE1)
+BLE_CHAR_NOTIFY = _UUID16.format(0xFFE2)
+BLE_TYPE_WIFI = 1
+BLE_TYPE_BROKER = 2
+BLE_MQTT_OK = 1
+BLE_TIMEOUT_STATUS = 0xFF
+BLE_MAX_FRAME = 200
+
+# Error code of a failed Wi-Fi answer -> meaning (firmware maps ESP-IDF disconnect reasons)
+BLE_WIFI_ERRORS = {
+    2: "Leistung/Kanal vom Router abgelehnt",
+    4: "Authentifizierung abgelaufen",
+    5: "Zuordnung abgelaufen",
+    6: "Handshake-Zeitüberschreitung (meist falsches Passwort)",
+    7: "Zuordnung fehlgeschlagen",
+    8: "nicht authentifiziert / Verschlüsselung abgelehnt",
+    9: "WLAN nicht gefunden",
+    10: "Verschlüsselung nicht unterstützt",
+    12: "Authentifizierung fehlgeschlagen",
+    15: "Verbindung fehlgeschlagen",
+    17: "zu viele Geräte am Router",
+    18: "Roaming / BSS-Wechsel",
+    19: "Beacon-Zeitüberschreitung",
+    22: "unbekannter Fehler",
+    BLE_TIMEOUT_STATUS: "Zeitüberschreitung nach allen Versuchen",
+}
+
+
+def crc16_modbus(data: bytes) -> int:
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+    return crc
+
+
+def _lv(*fields: str) -> bytes:
+    out = b""
+    for field in fields:
+        raw = field.encode()
+        out += bytes([len(raw)]) + raw
+    return out
+
+
+def ble_frame(ftype: int, seq: int, payload: bytes, with_crc: bool = True) -> bytes:
+    if len(payload) > 255:
+        raise ValueError("payload too long")
+    body = bytes([seq & 0xFF, len(payload)]) + payload
+    frame = b"DL" + bytes([ftype, 1 if with_crc else 0]) + body
+    if with_crc:
+        crc = crc16_modbus(body)
+        frame += bytes([crc & 0xFF, crc >> 8])
+    frame += b"\xff"
+    if len(frame) > BLE_MAX_FRAME:
+        raise ValueError("frame longer than 200 bytes")
+    return frame
+
+
+def ble_wifi_frame(seq: int, ssid: str, password: str) -> bytes:
+    if not 1 <= len(ssid.encode()) <= 32:
+        raise ValueError("SSID must be 1-32 bytes")
+    if len(password.encode()) > 64:
+        raise ValueError("password must be at most 64 bytes")
+    return ble_frame(BLE_TYPE_WIFI, seq, _lv(ssid, password))
+
+
+def ble_broker_frame(seq: int, host: str, port: int, user_id: str) -> bytes:
+    host_port = f"{host}:{port}"
+    if len(host_port.encode()) > 32:
+        raise ValueError("host:port must be at most 32 bytes")
+    if not user_id.isdigit() or int(user_id) <= 0 or len(user_id) > 64:
+        raise ValueError("user_id must be a positive number")
+    return ble_frame(BLE_TYPE_BROKER, seq, _lv(host_port, user_id))
+
+
+def ble_parse_answer(data: bytes) -> tuple[int, int, int] | None:
+    """Return (type, seq, status) of an answer frame, or None if it is not one."""
+    if len(data) < 8 or data[:2] != b"DL" or data[-1] != 0xFF:
+        return None
+    ftype, flag, seq, length = data[2], data[3], data[4], data[5]
+    if length < 1 or len(data) < 6 + length + (2 if flag == 1 else 0) + 1:
+        return None
+    if flag == 1:
+        body = data[4:6 + length]
+        crc = data[6 + length] | data[7 + length] << 8
+        if crc != crc16_modbus(body):
+            return None
+    return ftype, seq, data[6]
+
+
+def ble_mac_from_manufacturer(manufacturer_data: dict[int, bytes]) -> str | None:
+    """The Polar advertises its Wi-Fi MAC as manufacturer data (first two bytes = 'company id')."""
+    for company, payload in manufacturer_data.items():
+        if len(payload) == 4:
+            raw = company.to_bytes(2, "little") + bytes(payload)
+            return ":".join(f"{b:02x}" for b in raw)
+    return None
+
+
+def normalize_mac(mac: str | None) -> str | None:
+    if not mac:
+        return None
+    digits = "".join(c for c in mac.lower() if c in "0123456789abcdef")
+    return ":".join(digits[i:i + 2] for i in range(0, 12, 2)) if len(digits) == 12 else None

@@ -397,7 +397,7 @@ async def test_ble_provision_flow_with_fake_polar(hass, monkeypatch):
         return client
 
     monkeypatch.setattr(bleak_retry_connector, "establish_connection", fake_connect)
-    res = await ble_provision.async_provision(hass, ssid="MeinWLAN", password="x" * 9, host="10.0.1.175",
+    res = await ble_provision.async_provision(hass, ssid="MeinWLAN", psk="x" * 9, host="10.0.1.175",
                                               port=1883, user_id="1", mac="12:34:56:78:9a:bc")
     assert res.wifi_status == 0 and res.mqtt_status == 1 and res.source == "proxy-buero"
     assert client.writes[0] == p.ble_wifi_frame(1, "MeinWLAN", "x" * 9)
@@ -405,12 +405,12 @@ async def test_ble_provision_flow_with_fake_polar(hass, monkeypatch):
 
     client = FakeClient(6)
     with pytest.raises(ble_provision.ProvisionError, match="falsches Passwort"):
-        await ble_provision.async_provision(hass, ssid="MeinWLAN", password="y" * 6, host="10.0.1.175",
+        await ble_provision.async_provision(hass, ssid="MeinWLAN", psk="y" * 6, host="10.0.1.175",
                                             port=1883, user_id="1", mac=None)
     with pytest.raises(ble_provision.ProvisionError, match="Kein Polar"):
         monkeypatch.setattr(bt, "async_discovered_service_info", lambda hass_, connectable=True: [])
         async def no_adv(*a, **k):
             raise asyncio.TimeoutError
         monkeypatch.setattr(bt, "async_process_advertisements", no_adv)
-        await ble_provision.async_provision(hass, ssid="x", password="y", host="h", port=1883,
+        await ble_provision.async_provision(hass, ssid="x", psk="y", host="h", port=1883,
                                             user_id="1", mac="12:34:56:78:9a:bc", find_timeout=1)
