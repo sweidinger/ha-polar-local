@@ -21,8 +21,10 @@ from .const import (
     DOMAIN,
     HEARTBEAT_COOL_FIELDS,
     HEARTBEAT_TIMEOUT,
+    RESTORE_MAX_AGE,
     SETTING_KEYS,
     SIGNAL_UPDATE,
+    WRITABLE_SETTING_KEYS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,6 +63,8 @@ class PolarHub:
         self._pending_resume: dict[str, str] = {}
         self._binding_hold = False
         self._held_binding: str | None = None
+        # settings saved before Bluetooth provisioning, written back after the restart
+        self._restore: dict[str, Any] | None = None
 
     @property
     def tz(self) -> ZoneInfo:
@@ -70,6 +74,7 @@ class PolarHub:
     async def async_start(self) -> None:
         stored = await self._store.async_load() or {}
         self.prefs.update(stored.get("prefs", {}))
+        self._restore = stored.get("restore")
         for key, value in stored.get("last", {}).items():
             if key in self.state:
                 self.state[key] = value
@@ -89,7 +94,10 @@ class PolarHub:
         last = {k: self.state[k] for k in
                 (*SETTING_KEYS, "plate", "firmware", "hardware", "mac", "plans", "faults")
                 if self.state.get(k) is not None}
-        await self._store.async_save({"prefs": self.prefs, "last": last})
+        data: dict[str, Any] = {"prefs": self.prefs, "last": last}
+        if self._restore:
+            data["restore"] = self._restore
+        await self._store.async_save(data)
 
     @callback
     def _changed(self) -> None:
@@ -223,6 +231,52 @@ class PolarHub:
         await self._publish("service", p.service(
             "ATTR_SET_SERVICE", irSensorIdenTimeout=self.prefs["irSensorIdenTimeout"], code=0))
         await self.async_refresh()
+        if self._restore:
+            # give the device time for its own start ATTR_PUSH (firmware defaults)
+            async_call_later(self.hass, 5, self._apply_restore)
+
+    # ------------------------------------------------- settings snapshot/restore
+    def snapshot_settings(self) -> dict[str, Any]:
+        """Everything UNBIND resets: writable settings, cooling and plans."""
+        s = self.state
+        snap: dict[str, Any] = {
+            "at": dt_util.utcnow().isoformat(),
+            "attrs": {k: s[k] for k in WRITABLE_SETTING_KEYS if s.get(k) is not None},
+            "plans": list(s.get("plans") or []),
+        }
+        if s.get("cool_target") is not None:
+            snap["cool_target"] = s["cool_target"]
+        if s.get("cool_switch") is not None:
+            snap["cool_switch"] = bool(s["cool_switch"])
+        return snap
+
+    async def _apply_restore(self, _now: datetime | None = None) -> None:
+        snap, self._restore = self._restore, None
+        if not snap:
+            return
+        try:
+            age = (dt_util.utcnow() - dt_util.parse_datetime(snap["at"])).total_seconds()
+        except (KeyError, TypeError, ValueError):
+            age = RESTORE_MAX_AGE + 1
+        if age > RESTORE_MAX_AGE:
+            _LOGGER.warning("Polar %s: settings snapshot is %.0f s old, not restored",
+                            self.serial, age)
+            self._changed()
+            return
+        _LOGGER.info("Polar %s: restoring %d settings after provisioning",
+                     self.serial, len(snap.get("attrs", {})))
+        if snap.get("attrs"):
+            await self.async_set_attr(**snap["attrs"])
+        if snap.get("cool_target") is not None:
+            try:
+                await self.async_set_cool_target(snap["cool_target"])
+            except ValueError:
+                pass
+        if snap.get("cool_switch") is not None:
+            await self.async_set_cooling(snap["cool_switch"])
+        if snap.get("plans"):
+            await self.async_set_plans(snap["plans"])
+        self._changed()
 
     @callback
     def _watchdog(self, _now: datetime) -> None:
@@ -318,11 +372,18 @@ class PolarHub:
 
     async def async_ble_provision(self, *, ssid: str, psk: str, host: str, port: int,
                                   user_id: str, enter_setup: bool, match_mac: bool,
-                                  find_timeout: float) -> dict[str, Any]:
-        """Re-provision this Polar over Bluetooth (Wi-Fi + broker), binding stays local."""
+                                  find_timeout: float,
+                                  restore_settings: bool = True) -> dict[str, Any]:
+        """Re-provision this Polar over Bluetooth (Wi-Fi + broker), binding stays local.
+
+        UNBIND resets the device settings to firmware defaults. With
+        ``restore_settings`` they are saved first and written back after the
+        device has restarted (next DEVICE_START_EVENT).
+        """
         from .ble_provision import async_provision
 
         mac = p.normalize_mac(self.state.get("mac")) if match_mac else None
+        snap = self.snapshot_settings() if restore_settings and enter_setup else None
         self._set_binding_hold(True)
         try:
             if enter_setup:
@@ -330,9 +391,21 @@ class PolarHub:
             result = await async_provision(
                 self.hass, ssid=ssid, psk=psk, host=host, port=port,
                 user_id=user_id, mac=mac, find_timeout=find_timeout)
+        except BaseException:
+            if snap:
+                # the device was reset by UNBIND anyway: restore once it is back
+                self._restore = snap
+                await self._save()
+            raise
+        else:
+            if snap:
+                self._restore = snap
+                await self._save()
         finally:
             self._set_binding_hold(False)
-        return result.as_dict()
+        out = result.as_dict()
+        out["restore_settings"] = len(snap["attrs"]) if snap else 0
+        return out
 
     async def async_change_wifi(self, ssid: str, psk: str) -> None:
         await self._command("WIFI_CHANGE_SERVICE", **p.wifi_change_fields(ssid, psk))

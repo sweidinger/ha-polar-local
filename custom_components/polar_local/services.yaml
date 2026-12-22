@@ -139,6 +139,10 @@ ble_provision:
       default: true
       selector:
         boolean:
+    restore_settings:
+      default: true
+      selector:
+        boolean:
     timeout:
       default: 120
       selector:

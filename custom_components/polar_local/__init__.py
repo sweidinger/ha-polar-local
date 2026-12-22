@@ -87,6 +87,7 @@ BLE_PROVISION_SCHEMA = vol.Schema({
     vol.Optional("user_id", default="1"): vol.All(cv.string, vol.Match(r"^[1-9][0-9]{0,9}$")),
     vol.Optional("enter_setup", default=True): cv.boolean,
     vol.Optional("match_mac", default=True): cv.boolean,
+    vol.Optional("restore_settings", default=True): cv.boolean,
     vol.Optional("timeout", default=120): vol.All(vol.Coerce(int), vol.Range(10, 600)),
 })
 SEND_SCHEMA = vol.Schema({
@@ -198,7 +199,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 ssid=call.data["ssid"], psk=call.data["password"], host=host,
                 port=call.data["port"], user_id=call.data["user_id"],
                 enter_setup=call.data["enter_setup"], match_mac=call.data["match_mac"],
-                find_timeout=call.data["timeout"])
+                find_timeout=call.data["timeout"],
+                restore_settings=call.data["restore_settings"])
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
         except ProvisionError:

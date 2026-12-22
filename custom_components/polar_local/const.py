@@ -33,6 +33,17 @@ SETTING_KEYS = {
     "electricQuantity", "wifiSsid", "autoThreshold", "foodGratingSwitch",
 }
 
+# Subset of SETTING_KEYS the device accepts in ATTR_SET_SERVICE (attribute enum of 3.0.18).
+# UNBIND resets all of them to firmware defaults, so Bluetooth provisioning restores them.
+WRITABLE_SETTING_KEYS = (
+    "volume", "soundSwitch", "closeDoorTime", "ringerInterval", "ringerDuration",
+    "ringerMode", "doorStuckCurrent", "plateStuckCurrent", "doorCheckSignalTime",
+    "doorNotcheckSignalTime", "temperatureCheckSwitch", "lightSwitch",
+    "lightAgingType", "lightingStartTimeUtc", "lightingEndTimeUtc", "lightingTimes",
+    "soundAgingType", "soundStartTimeUtc", "soundEndTimeUtc", "soundTimes",
+)
+RESTORE_MAX_AGE = 1800  # s; a snapshot older than this is dropped, not applied
+
 SERVICE_SET_PLANS = "set_plans"
 SERVICE_CLEAR_PLANS = "clear_plans"
 SERVICE_FEED_NOW = "feed_now"
